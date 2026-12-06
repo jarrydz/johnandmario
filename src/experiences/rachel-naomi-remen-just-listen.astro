@@ -6,8 +6,9 @@ import ExperienceFrame from '../layouts/ExperienceFrame.astro';
  * "The most basic and powerful way to connect to another person is to listen.
  * Just listen." — Rachel Naomi Remen
  *
- * The quote lives on /read, and that card is the door. This page is only the
- * speaker. A beat, synthesised here (no file, no stream), keeps perfect time;
+ * The quote lives on /read, and that card is the door. This page is the
+ * speaker, with "Just listen" set up the top-left edge. A beat, synthesised
+ * here (no file, no stream), keeps perfect time;
  * the cone and a ring answer it. Browsers may refuse sound until a gesture,
  * so the beat is attempted on load and, if blocked, the first tap anywhere
  * starts it. Silence is a word in the corner, the same size as Back.
@@ -30,6 +31,7 @@ const body = (quote.body ?? '').replace(/\s+/g, ' ').trim();
 
 <ExperienceFrame quote={quote} backdrop="#141311">
   <main class="stage" data-listen>
+    <p class="spine">Just listen</p>
     <blockquote class="sr-quote">
       <p>{body}</p>
       {attribution && (
@@ -367,6 +369,26 @@ const body = (quote.body ?? '').replace(/\s+/g, ' ').trim();
     overflow: hidden;
     background: #141311;
     color: #f3ece4;
+  }
+
+  /* Same type, size, colour, and corner inset as Silence. Turned so it
+     reads up the left edge, and not a control — taps pass through to the page. */
+  .spine {
+    position: fixed;
+    z-index: 100;
+    top: clamp(1.1rem, 3vw, 1.8rem);
+    left: var(--pad-x);
+    margin: 0;
+    font-family: var(--font-display, system-ui, sans-serif);
+    font-weight: 500;
+    font-size: 0.95rem;
+    letter-spacing: 0.01em;
+    line-height: 1;
+    color: rgba(243, 236, 228, 0.55);
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+    pointer-events: none;
+    white-space: nowrap;
   }
 
   .sr-quote {
