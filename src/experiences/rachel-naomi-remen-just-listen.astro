@@ -1,0 +1,533 @@
+---
+import type { CollectionEntry } from 'astro:content';
+import ExperienceFrame from '../layouts/ExperienceFrame.astro';
+
+/**
+ * "The most basic and powerful way to connect to another person is to listen.
+ * Just listen." — Rachel Naomi Remen
+ *
+ * The quote is the door. One click — the gesture browsers require before
+ * sound — and the page clears to two words and a single speaker. A beat,
+ * synthesised here (no file, no stream), keeps perfect time; the cone and a
+ * ring answer it. Silence is a word in the corner, the same size as Back.
+ *
+ * Legibility floor (ADR 0015): the quote is server-rendered text. It is the
+ * resting state, and it stays in the document after you step through, so
+ * select-all and a screen reader still have the line. Under
+ * prefers-reduced-motion the speaker holds still — the pulse styles live
+ * only in the no-preference block, and the script never drives them.
+ */
+
+interface Props {
+  quote: CollectionEntry<'quotes'>;
+}
+
+const { quote } = Astro.props;
+const { attribution } = quote.data;
+const body = (quote.body ?? '').replace(/\s+/g, ' ').trim();
+---
+
+<ExperienceFrame quote={quote} backdrop="#141311">
+  <main class="stage" data-listen>
+    <div class="entry">
+      <blockquote class="quote">
+        <p>{body}</p>
+        {attribution && (
+          <footer>
+            — <cite>{attribution}</cite>
+          </footer>
+        )}
+      </blockquote>
+      <button type="button" class="enter needs-js" data-enter>Listen</button>
+    </div>
+
+    <div class="room">
+      <p class="phrase" tabindex="-1">Just listen.</p>
+      <div class="speaker" data-speaker aria-hidden="true">
+        <span class="halo"></span>
+        <svg class="driver" viewBox="0 0 200 200">
+          <circle cx="100" cy="100" r="90" fill="none" stroke="currentColor" stroke-width="1" />
+          <circle
+            class="cone"
+            cx="100"
+            cy="100"
+            r="62"
+            fill="currentColor"
+            stroke="currentColor"
+            stroke-width="1"
+            opacity="0.06"></circle>
+          <circle
+            class="cone"
+            cx="100"
+            cy="100"
+            r="62"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1"
+            opacity="0.72"></circle>
+          <circle
+            cx="100"
+            cy="100"
+            r="44"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="0.75"
+            opacity="0.32"></circle>
+          <circle cx="100" cy="100" r="7" fill="currentColor" />
+        </svg>
+      </div>
+    </div>
+
+    <button type="button" class="silence needs-js" data-silence aria-pressed="false">Silence</button>
+    <noscript><style>.needs-js { display: none !important; }</style></noscript>
+  </main>
+
+  <script>
+    const stage = document.querySelector('[data-listen]') as HTMLElement | null;
+    if (stage) {
+      const enter = stage.querySelector('[data-enter]') as HTMLButtonElement;
+      const silence = stage.querySelector('[data-silence]') as HTMLButtonElement;
+      const phrase = stage.querySelector('.phrase') as HTMLElement;
+      const speaker = stage.querySelector('[data-speaker]') as HTMLElement;
+
+      const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+      let reduce = motion.matches;
+      motion.addEventListener('change', () => {
+        reduce = motion.matches;
+        if (reduce) speaker.style.removeProperty('--p');
+      });
+
+      // One beat a little slower than a resting heart. The interval never
+      // drifts: every strike is booked on the audio clock, a fixed step apart.
+      const BEAT = 60 / 56;
+
+      type Ctx = AudioContext;
+      let ctx: Ctx | null = null;
+      let bus: GainNode | null = null;
+      let master: GainNode | null = null;
+      let noise: AudioBuffer | null = null;
+      let anchor = 0;
+      let nextBeat = 0;
+      let timer = 0;
+      let raf = 0;
+      let playing = false;
+
+      interface Voice {
+        until: number;
+        stop: (when: number) => void;
+      }
+      let voices: Voice[] = [];
+
+      function audioCtor(): typeof AudioContext | null {
+        const w = window as Window & { webkitAudioContext?: typeof AudioContext };
+        return window.AudioContext ?? w.webkitAudioContext ?? null;
+      }
+
+      function ensure() {
+        if (ctx) return;
+        const Ctor = audioCtor();
+        if (!Ctor) throw new Error('no audio');
+        ctx = new Ctor();
+        bus = ctx.createGain();
+        const lowpass = ctx.createBiquadFilter();
+        lowpass.type = 'lowpass';
+        lowpass.frequency.value = 1600;
+        lowpass.Q.value = 0.45;
+        master = ctx.createGain();
+        master.gain.value = 0.0001;
+        bus.connect(lowpass);
+        lowpass.connect(master);
+        master.connect(ctx.destination);
+
+        const length = Math.floor(ctx.sampleRate * 0.09);
+        noise = ctx.createBuffer(1, length, ctx.sampleRate);
+        const data = noise.getChannelData(0);
+        for (let i = 0; i < length; i++) {
+          data[i] = (Math.random() * 2 - 1) * (1 - i / length) ** 2;
+        }
+      }
+
+      function envelope(peak: number, attack: number, decay: number, time: number) {
+        const g = ctx!.createGain();
+        g.gain.setValueAtTime(0.0001, time);
+        g.gain.exponentialRampToValueAtTime(peak, time + attack);
+        g.gain.exponentialRampToValueAtTime(0.0001, time + attack + decay);
+        return g;
+      }
+
+      function strike(time: number) {
+        if (!ctx || !bus || !noise) return;
+        const oscs: AudioScheduledSourceNode[] = [];
+        const gains: GainNode[] = [];
+
+        const addOsc = (
+          freq: number,
+          endFreq: number,
+          peak: number,
+          attack: number,
+          decay: number,
+        ) => {
+          const osc = ctx!.createOscillator();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, time);
+          if (endFreq !== freq) {
+            osc.frequency.exponentialRampToValueAtTime(Math.max(endFreq, 1), time + attack + decay * 0.55);
+          }
+          const g = envelope(peak, attack, decay, time);
+          osc.connect(g);
+          g.connect(bus!);
+          osc.start(time);
+          osc.stop(time + attack + decay + 0.04);
+          oscs.push(osc);
+          gains.push(g);
+        };
+
+        // A soft octave drop for the body, a quieter octave above that rings
+        // almost to the next beat, and a short breath of filtered noise so
+        // the attack is felt rather than clicked.
+        addOsc(110, 55, 0.42, 0.012, 0.4);
+        addOsc(220, 220, 0.12, 0.02, 0.92);
+        addOsc(440, 440, 0.028, 0.006, 0.16);
+
+        const src = ctx.createBufferSource();
+        src.buffer = noise;
+        const air = ctx.createBiquadFilter();
+        air.type = 'lowpass';
+        air.frequency.setValueAtTime(320, time);
+        const nGain = envelope(0.07, 0.004, 0.06, time);
+        src.connect(air);
+        air.connect(nGain);
+        nGain.connect(bus);
+        src.start(time);
+        src.stop(time + 0.1);
+        oscs.push(src);
+        gains.push(nGain);
+
+        const until = time + 1.02;
+        voices.push({
+          until,
+          stop(when: number) {
+            const at = Math.max(when, time);
+            const end = at + 0.07;
+            for (const g of gains) {
+              g.gain.cancelScheduledValues(at);
+              g.gain.setValueAtTime(Math.max(g.gain.value, 0.0001), at);
+              g.gain.exponentialRampToValueAtTime(0.0001, end);
+            }
+            for (const node of oscs) {
+              try {
+                node.stop(end);
+              } catch {
+                /* already stopped */
+              }
+            }
+          },
+        });
+      }
+
+      function pump() {
+        if (!playing || !ctx) return;
+        const horizon = ctx.currentTime + 1.2;
+        while (nextBeat < horizon) {
+          strike(nextBeat);
+          nextBeat += BEAT;
+        }
+        voices = voices.filter((v) => v.until > ctx!.currentTime - 0.05);
+      }
+
+      function paint() {
+        if (!playing) return;
+        if (!reduce && ctx) {
+          const elapsed = ctx.currentTime - anchor;
+          // The first beat waits out the fade, so the ring should not
+          // pretend a pulse has already happened.
+          if (elapsed < 0) {
+            speaker.style.setProperty('--p', '0');
+          } else {
+            const phase = elapsed % BEAT;
+            // A quick rise and a long settle, so the speaker breathes and
+            // is quiet again before the next strike.
+            const p = phase < 0.03 ? phase / 0.03 : Math.exp(-(phase - 0.03) * 2.35);
+            speaker.style.setProperty('--p', p.toFixed(4));
+          }
+        }
+        raf = requestAnimationFrame(paint);
+      }
+
+      function arm() {
+        ensure();
+        if (!ctx || !master) return;
+        void ctx.resume();
+        const t = ctx.currentTime;
+        master.gain.cancelScheduledValues(t);
+        master.gain.setValueAtTime(Math.max(master.gain.value, 0.0001), t);
+        master.gain.exponentialRampToValueAtTime(0.95, t + 0.04);
+        // With motion, let the quote leave and the words arrive before the
+        // first strike. The oscillators are still booked inside this click,
+        // which is what autoplay rules require. Reduced motion has no fade.
+        const lead = reduce ? 0.05 : 0.84;
+        anchor = t + lead;
+        nextBeat = anchor;
+        playing = true;
+        pump();
+        if (timer) window.clearInterval(timer);
+        timer = window.setInterval(pump, 50);
+        if (raf) cancelAnimationFrame(raf);
+        if (!reduce) raf = requestAnimationFrame(paint);
+        else speaker.style.removeProperty('--p');
+        silence.textContent = 'Silence';
+        silence.setAttribute('aria-pressed', 'true');
+      }
+
+      function hush() {
+        playing = false;
+        if (timer) window.clearInterval(timer);
+        timer = 0;
+        if (raf) cancelAnimationFrame(raf);
+        raf = 0;
+        speaker.style.removeProperty('--p');
+        if (ctx && master) {
+          const t = ctx.currentTime;
+          master.gain.cancelScheduledValues(t);
+          master.gain.setValueAtTime(Math.max(master.gain.value, 0.0001), t);
+          master.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
+          for (const v of voices) v.stop(t);
+          voices = [];
+        }
+        silence.textContent = 'Listen';
+        silence.setAttribute('aria-pressed', 'false');
+      }
+
+      enter.addEventListener('click', () => {
+        if (stage.classList.contains('is-listening') && playing) return;
+        try {
+          stage.classList.add('is-listening');
+          arm();
+          phrase.focus({ preventScroll: true });
+        } catch {
+          stage.classList.remove('is-listening');
+        }
+      });
+
+      silence.addEventListener('click', () => {
+        if (playing) hush();
+        else {
+          try {
+            arm();
+          } catch {
+            /* stay in the room, silent */
+          }
+        }
+      });
+    }
+  </script>
+</ExperienceFrame>
+
+<style>
+  .stage {
+    position: relative;
+    min-height: 100dvh;
+    display: grid;
+    grid-template-rows: 1fr;
+    place-items: center;
+    overflow: hidden;
+    background: #141311;
+    color: #f3ece4;
+  }
+
+  .entry,
+  .room {
+    grid-area: 1 / 1;
+    width: min(92vw, 38rem);
+    display: grid;
+    justify-items: center;
+    text-align: center;
+  }
+
+  .entry {
+    align-content: center;
+    gap: clamp(1.6rem, 4vh, 2.6rem);
+    padding: 2.5rem 1.25rem 5rem;
+  }
+
+  .quote {
+    margin: 0;
+    max-width: 18em;
+    font-family: var(--font-display, system-ui, sans-serif);
+    font-weight: 500;
+    font-size: clamp(1.7rem, 5.4vw, 2.9rem);
+    line-height: 1.16;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+  .quote p {
+    margin: 0;
+  }
+  .quote footer {
+    margin-top: 1.15rem;
+    font-size: clamp(0.78rem, 2.6vw, 0.95rem);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    opacity: 0.62;
+  }
+  .quote cite {
+    font-style: normal;
+  }
+
+  .enter,
+  .silence {
+    appearance: none;
+    background: none;
+    border: 0;
+    padding: 0;
+    font-family: var(--font-display, system-ui, sans-serif);
+    font-weight: 500;
+    font-size: 0.95rem;
+    letter-spacing: 0.01em;
+    line-height: 1;
+    color: #f3ece4;
+    cursor: inherit;
+  }
+  .enter {
+    color: #e4d2c0;
+    min-height: 2.75rem;
+    min-width: 5.5rem;
+  }
+  .enter:hover {
+    opacity: 0.6;
+  }
+  .enter:focus-visible,
+  .silence:focus-visible {
+    outline: 1px solid currentColor;
+    outline-offset: 6px;
+  }
+  .phrase:focus {
+    outline: none;
+  }
+
+  .room {
+    align-content: center;
+    gap: clamp(2rem, 6vh, 4.25rem);
+    padding: 2.5rem 1.25rem 5.5rem;
+    opacity: 0;
+    visibility: hidden;
+  }
+  .phrase {
+    margin: 0;
+    font-family: var(--font-display, system-ui, sans-serif);
+    font-weight: 500;
+    font-size: clamp(2.5rem, 8vw, 4.6rem);
+    line-height: 1;
+    letter-spacing: -0.03em;
+  }
+
+  .speaker {
+    --p: 0;
+    position: relative;
+    width: min(16.5rem, 36vh, 72vw);
+    aspect-ratio: 1;
+    display: grid;
+    place-items: center;
+    color: #f3ece4;
+  }
+  .halo,
+  .driver {
+    grid-area: 1 / 1;
+  }
+  .halo {
+    width: 70%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    border: 2px solid rgba(236, 198, 164, 0.98);
+    opacity: 0;
+  }
+  .driver {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  /* Same quiet corner as Back, opposite side. */
+  .silence {
+    position: fixed;
+    z-index: 100;
+    right: 0;
+    bottom: 0;
+    padding: clamp(1.1rem, 3vw, 1.8rem) var(--pad-x);
+    color: rgba(243, 236, 228, 0.55);
+    opacity: 0;
+    visibility: hidden;
+  }
+  .stage.is-listening .silence:hover,
+  .stage.is-listening .silence:focus-visible {
+    color: #f3ece4;
+    opacity: 1;
+  }
+
+  .stage.is-listening .entry {
+    animation: none;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .stage.is-listening .enter {
+    visibility: hidden;
+  }
+  .stage.is-listening .room,
+  .stage.is-listening .silence {
+    opacity: 1;
+    visibility: visible;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .entry {
+      animation: listen-arrive 0.5s ease both;
+    }
+    .enter {
+      animation: listen-breathe 3.2s ease-in-out infinite;
+    }
+    .entry,
+    .room,
+    .silence {
+      transition:
+        opacity 0.8s ease,
+        visibility 0.8s ease;
+    }
+    .halo {
+      /* Quadratic so the ring is bright on the strike and gone before
+         it grows into a faint circle that just sits there. */
+      opacity: calc(var(--p) * var(--p) * 0.98);
+      box-shadow: 0 0 22px rgba(226, 176, 128, calc(var(--p) * 0.7));
+      transform: scale(calc(1 + (1 - var(--p)) * 0.62));
+    }
+    .driver {
+      transform: scale(calc(1 + var(--p) * 0.07));
+      filter: brightness(calc(1 + var(--p) * 0.28));
+    }
+    .cone {
+      transform-box: fill-box;
+      transform-origin: center;
+      transform: scale(calc(1 + var(--p) * 0.14));
+    }
+    .stage.is-listening .enter {
+      animation: none;
+    }
+
+    @keyframes listen-arrive {
+      from {
+        opacity: 0;
+      }
+      to {
+        opacity: 1;
+      }
+    }
+    @keyframes listen-breathe {
+      0%,
+      100% {
+        opacity: 1;
+      }
+      50% {
+        opacity: 0.4;
+      }
+    }
+  }
+</style>
