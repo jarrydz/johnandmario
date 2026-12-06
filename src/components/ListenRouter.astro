@@ -1,0 +1,20 @@
+---
+import { ClientRouter } from 'astro:transitions';
+
+/**
+ * Soft navigation for the Read → Just listen handoff only.
+ *
+ * The card tap is the gesture that unlocks audio. A full page load would
+ * throw that AudioContext away, so this route swaps in place. fallback="swap"
+ * keeps the swap when the browser has no View Transitions API (older iOS).
+ * The root animation is zeroed so the rest of the site doesn't grow a fade.
+ */
+---
+
+<ClientRouter fallback="swap" />
+<style is:global>
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none;
+  }
+</style>

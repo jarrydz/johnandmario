@@ -27,9 +27,12 @@ interface Props {
    *  experiences must NOT set body background via :global (every experience's
    *  CSS ships on every /read/[slug] page, so global rules collide). */
   backdrop?: string;
+  /** Allow this page to be the target of a same-document swap from /read.
+   *  Only the listening page sets it — other experiences stay full loads. */
+  transitions?: boolean;
 }
 
-const { quote, backdrop } = Astro.props;
+const { quote, backdrop, transitions = false } = Astro.props;
 const { attribution } = quote.data;
 
 // Derive title/description from the quote body, same as QuoteLayout — quotes
@@ -46,9 +49,17 @@ const description = Astro.props.description ?? rawBody.slice(0, 200);
 <html lang="en-GB">
   <head>
     <BaseHead title={title} description={description} />
+    {
+      transitions && (
+        <>
+          <meta name="astro-view-transitions-enabled" content="true" />
+          <meta name="astro-view-transitions-fallback" content="swap" />
+        </>
+      )
+    }
   </head>
   <body class="experience" style={backdrop ? `background: ${backdrop}` : undefined}>
-    <a class="experience-back" href={withBase('/read')}>Back</a>
+    <a class="experience-back" href={withBase('/read')} data-astro-reload>Back</a>
     <slot>
       <blockquote class="experience-fallback">
         <p>{rawBody}</p>
