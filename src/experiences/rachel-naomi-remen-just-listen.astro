@@ -6,16 +6,17 @@ import ExperienceFrame from '../layouts/ExperienceFrame.astro';
  * "The most basic and powerful way to connect to another person is to listen.
  * Just listen." — Rachel Naomi Remen
  *
- * The quote is the door. One click — the gesture browsers require before
- * sound — and the page clears to two words and a single speaker. A beat,
- * synthesised here (no file, no stream), keeps perfect time; the cone and a
- * ring answer it. Silence is a word in the corner, the same size as Back.
+ * The quote lives on /read, and that card is the door. This page is only the
+ * speaker. A beat, synthesised here (no file, no stream), keeps perfect time;
+ * the cone and a ring answer it. Browsers may refuse sound until a gesture,
+ * so the beat is attempted on load and, if blocked, the first tap anywhere
+ * starts it. Silence is a word in the corner, the same size as Back.
  *
- * Legibility floor (ADR 0015): the quote is server-rendered text. It is the
- * resting state, and it stays in the document after you step through, so
- * select-all and a screen reader still have the line. Under
- * prefers-reduced-motion the speaker holds still — the pulse styles live
- * only in the no-preference block, and the script never drives them.
+ * Legibility floor (ADR 0015): the quote is server-rendered text, clipped
+ * off screen the way the cabinet experience does it — selectable and read
+ * aloud, not drawn in front of the speaker. Under prefers-reduced-motion
+ * the speaker holds still. The pulse styles live only in the no-preference
+ * block, and the script never drives them.
  */
 
 interface Props {
@@ -29,66 +30,58 @@ const body = (quote.body ?? '').replace(/\s+/g, ' ').trim();
 
 <ExperienceFrame quote={quote} backdrop="#141311">
   <main class="stage" data-listen>
-    <div class="entry">
-      <blockquote class="quote">
-        <p>{body}</p>
-        {attribution && (
-          <footer>
-            — <cite>{attribution}</cite>
-          </footer>
-        )}
-      </blockquote>
-      <button type="button" class="enter needs-js" data-enter>Listen</button>
-    </div>
+    <blockquote class="sr-quote">
+      <p>{body}</p>
+      {attribution && (
+        <footer>
+          — <cite>{attribution}</cite>
+        </footer>
+      )}
+    </blockquote>
 
-    <div class="room">
-      <p class="phrase" tabindex="-1">Just listen.</p>
-      <div class="speaker" data-speaker aria-hidden="true">
-        <span class="halo"></span>
-        <svg class="driver" viewBox="0 0 200 200">
-          <circle cx="100" cy="100" r="90" fill="none" stroke="currentColor" stroke-width="1" />
-          <circle
-            class="cone"
-            cx="100"
-            cy="100"
-            r="62"
-            fill="currentColor"
-            stroke="currentColor"
-            stroke-width="1"
-            opacity="0.06"></circle>
-          <circle
-            class="cone"
-            cx="100"
-            cy="100"
-            r="62"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1"
-            opacity="0.72"></circle>
-          <circle
-            cx="100"
-            cy="100"
-            r="44"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="0.75"
-            opacity="0.32"></circle>
-          <circle cx="100" cy="100" r="7" fill="currentColor" />
-        </svg>
-      </div>
-    </div>
+    <button type="button" class="speaker" data-speaker aria-label="Play">
+      <span class="halo"></span>
+      <svg class="driver" viewBox="0 0 200 200" aria-hidden="true">
+        <circle cx="100" cy="100" r="90" fill="none" stroke="currentColor" stroke-width="1" />
+        <circle
+          class="cone"
+          cx="100"
+          cy="100"
+          r="62"
+          fill="currentColor"
+          stroke="currentColor"
+          stroke-width="1"
+          opacity="0.06"></circle>
+        <circle
+          class="cone"
+          cx="100"
+          cy="100"
+          r="62"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1"
+          opacity="0.72"></circle>
+        <circle
+          cx="100"
+          cy="100"
+          r="44"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="0.75"
+          opacity="0.32"></circle>
+        <circle cx="100" cy="100" r="7" fill="currentColor" />
+      </svg>
+    </button>
 
-    <button type="button" class="silence needs-js" data-silence aria-pressed="false">Silence</button>
+    <button type="button" class="silence needs-js" data-silence aria-pressed="false">Listen</button>
     <noscript><style>.needs-js { display: none !important; }</style></noscript>
   </main>
 
   <script>
     const stage = document.querySelector('[data-listen]') as HTMLElement | null;
     if (stage) {
-      const enter = stage.querySelector('[data-enter]') as HTMLButtonElement;
       const silence = stage.querySelector('[data-silence]') as HTMLButtonElement;
-      const phrase = stage.querySelector('.phrase') as HTMLElement;
-      const speaker = stage.querySelector('[data-speaker]') as HTMLElement;
+      const speaker = stage.querySelector('[data-speaker]') as HTMLButtonElement;
 
       const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
       let reduce = motion.matches;
@@ -239,8 +232,6 @@ const body = (quote.body ?? '').replace(/\s+/g, ' ').trim();
         if (!playing) return;
         if (!reduce && ctx) {
           const elapsed = ctx.currentTime - anchor;
-          // The first beat waits out the fade, so the ring should not
-          // pretend a pulse has already happened.
           if (elapsed < 0) {
             speaker.style.setProperty('--p', '0');
           } else {
@@ -254,7 +245,20 @@ const body = (quote.body ?? '').replace(/\s+/g, ' ').trim();
         raf = requestAnimationFrame(paint);
       }
 
+      function markPlaying(on: boolean) {
+        // Once the beat is going, the speaker is the picture, not a control.
+        // While it is waiting, the button is how a keyboard reaches Play.
+        if (on) {
+          speaker.setAttribute('aria-hidden', 'true');
+          speaker.tabIndex = -1;
+        } else {
+          speaker.removeAttribute('aria-hidden');
+          speaker.tabIndex = 0;
+        }
+      }
+
       function arm() {
+        if (playing) return;
         ensure();
         if (!ctx || !master) return;
         void ctx.resume();
@@ -262,13 +266,11 @@ const body = (quote.body ?? '').replace(/\s+/g, ' ').trim();
         master.gain.cancelScheduledValues(t);
         master.gain.setValueAtTime(Math.max(master.gain.value, 0.0001), t);
         master.gain.exponentialRampToValueAtTime(0.95, t + 0.04);
-        // With motion, let the quote leave and the words arrive before the
-        // first strike. The oscillators are still booked inside this click,
-        // which is what autoplay rules require. Reduced motion has no fade.
-        const lead = reduce ? 0.05 : 0.84;
-        anchor = t + lead;
+        anchor = t + 0.05;
         nextBeat = anchor;
         playing = true;
+        stage.classList.remove('is-waiting');
+        markPlaying(true);
         pump();
         if (timer) window.clearInterval(timer);
         timer = window.setInterval(pump, 50);
@@ -286,6 +288,7 @@ const body = (quote.body ?? '').replace(/\s+/g, ' ').trim();
         if (raf) cancelAnimationFrame(raf);
         raf = 0;
         speaker.style.removeProperty('--p');
+        markPlaying(false);
         if (ctx && master) {
           const t = ctx.currentTime;
           master.gain.cancelScheduledValues(t);
@@ -298,27 +301,59 @@ const body = (quote.body ?? '').replace(/\s+/g, ' ').trim();
         silence.setAttribute('aria-pressed', 'false');
       }
 
-      enter.addEventListener('click', () => {
-        if (stage.classList.contains('is-listening') && playing) return;
+      // A click on the empty page, or on the speaker, is the gesture browsers
+      // accept when they refused the load-time start. Silence handles itself.
+      stage.addEventListener('pointerdown', (e) => {
+        if (playing) return;
+        if (e.target instanceof Node && silence.contains(e.target)) return;
         try {
-          stage.classList.add('is-listening');
           arm();
-          phrase.focus({ preventScroll: true });
         } catch {
-          stage.classList.remove('is-listening');
+          /* stay silent */
         }
       });
 
-      silence.addEventListener('click', () => {
+      speaker.addEventListener('click', () => {
+        if (playing) return;
+        try {
+          arm();
+        } catch {
+          /* stay silent */
+        }
+      });
+
+      silence.addEventListener('click', (e) => {
+        e.stopPropagation();
         if (playing) hush();
         else {
           try {
             arm();
           } catch {
-            /* stay in the room, silent */
+            /* stay silent */
           }
         }
       });
+
+      // Try once, without a gesture. If the context is still suspended on
+      // the next frame, the browser blocked it and the page waits.
+      try {
+        ensure();
+        void ctx?.resume();
+        window.setTimeout(() => {
+          if (playing || !ctx) return;
+          if (ctx.state === 'running') {
+            try {
+              arm();
+            } catch {
+              stage.classList.add('is-waiting');
+            }
+          } else {
+            stage.classList.add('is-waiting');
+          }
+        }, 60);
+      } catch {
+        stage.classList.add('is-waiting');
+      }
     }
   </script>
 </ExperienceFrame>
@@ -328,107 +363,39 @@ const body = (quote.body ?? '').replace(/\s+/g, ' ').trim();
     position: relative;
     min-height: 100dvh;
     display: grid;
-    grid-template-rows: 1fr;
     place-items: center;
     overflow: hidden;
     background: #141311;
     color: #f3ece4;
   }
 
-  .entry,
-  .room {
-    grid-area: 1 / 1;
-    width: min(92vw, 38rem);
-    display: grid;
-    justify-items: center;
-    text-align: center;
-  }
-
-  .entry {
-    align-content: center;
-    gap: clamp(1.6rem, 4vh, 2.6rem);
-    padding: 2.5rem 1.25rem 5rem;
-  }
-
-  .quote {
+  .sr-quote {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
     margin: 0;
-    max-width: 18em;
-    font-family: var(--font-display, system-ui, sans-serif);
-    font-weight: 500;
-    font-size: clamp(1.7rem, 5.4vw, 2.9rem);
-    line-height: 1.16;
-    letter-spacing: -0.02em;
-    text-wrap: balance;
-  }
-  .quote p {
-    margin: 0;
-  }
-  .quote footer {
-    margin-top: 1.15rem;
-    font-size: clamp(0.78rem, 2.6vw, 0.95rem);
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    opacity: 0.62;
-  }
-  .quote cite {
-    font-style: normal;
-  }
-
-  .enter,
-  .silence {
-    appearance: none;
-    background: none;
-    border: 0;
-    padding: 0;
-    font-family: var(--font-display, system-ui, sans-serif);
-    font-weight: 500;
-    font-size: 0.95rem;
-    letter-spacing: 0.01em;
-    line-height: 1;
-    color: #f3ece4;
-    cursor: inherit;
-  }
-  .enter {
-    color: #e4d2c0;
-    min-height: 2.75rem;
-    min-width: 5.5rem;
-  }
-  .enter:hover {
-    opacity: 0.6;
-  }
-  .enter:focus-visible,
-  .silence:focus-visible {
-    outline: 1px solid currentColor;
-    outline-offset: 6px;
-  }
-  .phrase:focus {
-    outline: none;
-  }
-
-  .room {
-    align-content: center;
-    gap: clamp(2rem, 6vh, 4.25rem);
-    padding: 2.5rem 1.25rem 5.5rem;
-    opacity: 0;
-    visibility: hidden;
-  }
-  .phrase {
-    margin: 0;
-    font-family: var(--font-display, system-ui, sans-serif);
-    font-weight: 500;
-    font-size: clamp(2.5rem, 8vw, 4.6rem);
-    line-height: 1;
-    letter-spacing: -0.03em;
   }
 
   .speaker {
     --p: 0;
+    appearance: none;
+    background: none;
+    border: 0;
+    padding: 0;
     position: relative;
-    width: min(16.5rem, 36vh, 72vw);
+    width: min(20rem, 52vh, 78vw);
     aspect-ratio: 1;
     display: grid;
     place-items: center;
     color: #f3ece4;
+    cursor: inherit;
+  }
+  .speaker:focus-visible {
+    outline: 1px solid currentColor;
+    outline-offset: 10px;
   }
   .halo,
   .driver {
@@ -440,58 +407,43 @@ const body = (quote.body ?? '').replace(/\s+/g, ' ').trim();
     border-radius: 50%;
     border: 2px solid rgba(236, 198, 164, 0.98);
     opacity: 0;
+    pointer-events: none;
   }
   .driver {
     width: 100%;
     height: 100%;
     display: block;
+    pointer-events: none;
   }
 
   /* Same quiet corner as Back, opposite side. */
   .silence {
+    appearance: none;
+    background: none;
+    border: 0;
     position: fixed;
     z-index: 100;
     right: 0;
     bottom: 0;
     padding: clamp(1.1rem, 3vw, 1.8rem) var(--pad-x);
+    font-family: var(--font-display, system-ui, sans-serif);
+    font-weight: 500;
+    font-size: 0.95rem;
+    letter-spacing: 0.01em;
+    line-height: 1;
     color: rgba(243, 236, 228, 0.55);
-    opacity: 0;
-    visibility: hidden;
+    cursor: inherit;
   }
-  .stage.is-listening .silence:hover,
-  .stage.is-listening .silence:focus-visible {
+  .silence:hover,
+  .silence:focus-visible {
     color: #f3ece4;
-    opacity: 1;
   }
-
-  .stage.is-listening .entry {
-    animation: none;
-    opacity: 0;
-    pointer-events: none;
-  }
-  .stage.is-listening .enter {
-    visibility: hidden;
-  }
-  .stage.is-listening .room,
-  .stage.is-listening .silence {
-    opacity: 1;
-    visibility: visible;
+  .silence:focus-visible {
+    outline: 1px solid currentColor;
+    outline-offset: 6px;
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .entry {
-      animation: listen-arrive 0.5s ease both;
-    }
-    .enter {
-      animation: listen-breathe 3.2s ease-in-out infinite;
-    }
-    .entry,
-    .room,
-    .silence {
-      transition:
-        opacity 0.8s ease,
-        visibility 0.8s ease;
-    }
     .halo {
       /* Quadratic so the ring is bright on the strike and gone before
          it grows into a faint circle that just sits there. */
@@ -507,27 +459,6 @@ const body = (quote.body ?? '').replace(/\s+/g, ' ').trim();
       transform-box: fill-box;
       transform-origin: center;
       transform: scale(calc(1 + var(--p) * 0.14));
-    }
-    .stage.is-listening .enter {
-      animation: none;
-    }
-
-    @keyframes listen-arrive {
-      from {
-        opacity: 0;
-      }
-      to {
-        opacity: 1;
-      }
-    }
-    @keyframes listen-breathe {
-      0%,
-      100% {
-        opacity: 1;
-      }
-      50% {
-        opacity: 0.4;
-      }
     }
   }
 </style>
