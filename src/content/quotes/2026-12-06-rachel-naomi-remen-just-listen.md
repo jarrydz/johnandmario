@@ -6,4 +6,4 @@ source_year: 1996
 tags: [attention, silence, people, listening]
 ---
 
-The most basic and powerful way to connect to another person is to listen. Just listen.
+The most basic and powerful way to connect to another person is to listen.
