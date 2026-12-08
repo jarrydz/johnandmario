@@ -1,0 +1,93 @@
+---
+import { getCollection } from 'astro:content';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import ListenRouter from '../../components/ListenRouter.astro';
+import QuoteCard from '../../components/QuoteCard.astro';
+import { withBase, quoteSlug } from '../../utils';
+
+// The listening page needs the card tap to survive as a same-document
+// navigation, so the AudioContext created in that gesture is still alive
+// when the speaker renders. Every other link on this page is marked
+// data-astro-reload and stays a normal full load.
+const LISTEN_SLUG = 'rachel-naomi-remen-just-listen';
+
+const quotes = (await getCollection('quotes')).sort(
+  (a, b) => b.data.date.valueOf() - a.data.date.valueOf(),
+);
+
+// Quotes with a bespoke experience get a door — the whole card links to it,
+// marked by the ↗ badge. The rest are read in place: no link, no page (ADR 0015).
+const experienceSlugs = new Set(
+  Object.keys(import.meta.glob('../../experiences/*.astro')).map((p) =>
+    p.replace(/^.*\//, '').replace(/\.astro$/, ''),
+  ),
+);
+---
+
+<BaseLayout title="Play" description="A reading archive — quotes worth keeping.">
+  <ListenRouter />
+  <main>
+    <ul class="quote-grid">
+      {
+        quotes.map((quote) => {
+          const slug = quoteSlug(quote.id);
+          const bespoke = experienceSlugs.has(slug);
+          return (
+            <QuoteCard
+              quote={quote}
+              href={bespoke ? withBase(`/play/${slug}`) : undefined}
+              reload={slug !== LISTEN_SLUG}
+            />
+          );
+        })
+      }
+    </ul>
+  </main>
+</BaseLayout>
+
+<script>
+  const SLUG = 'rachel-naomi-remen-just-listen';
+
+  function unlock() {
+    const w = window as Window & {
+      webkitAudioContext?: typeof AudioContext;
+      __jmListen?: { ctx: AudioContext; stop?: () => void };
+    };
+    const Ctor = window.AudioContext ?? w.webkitAudioContext;
+    if (!Ctor) return;
+    let ctx = w.__jmListen?.ctx;
+    if (!ctx || ctx.state === 'closed') {
+      ctx = new Ctor();
+      w.__jmListen = { ctx };
+    }
+    // Started inside the tap. Without a node here, iOS suspends the context
+    // again before the speaker page schedules the beat.
+    const buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.connect(ctx.destination);
+    ctx.resume().catch(() => {
+      /* no audio device, or the browser refused — the speaker page retries */
+    });
+    try {
+      src.start();
+    } catch {
+      /* already started */
+    }
+  }
+
+  function bind() {
+    document.querySelectorAll('a.quote-card-link').forEach((node) => {
+      const a = node as HTMLAnchorElement;
+      if (!a.href.includes(SLUG) || a.dataset.listenBound) return;
+      a.dataset.listenBound = '1';
+      a.addEventListener('click', (e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        unlock();
+      });
+    });
+  }
+
+  bind();
+  document.addEventListener('astro:page-load', bind);
+</script>

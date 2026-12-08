@@ -6,7 +6,7 @@ Your cheat-sheet for getting things onto the site. The technical detail lives in
 The site has three sections:
 
 - **Look** — photos. Post with one command.
-- **Read** — quotes. Post with one command.
+- **Play** — quotes. Post with one command.
 - **Act** — a fixed manifesto. Edit by hand (or ask in chat).
 
 Everything publishes by committing to GitHub, which auto-deploys. Live in ~1–2 min.
@@ -28,7 +28,7 @@ Everything publishes by committing to GitHub, which auto-deploys. Live in ~1–2
 | Remove a post | see [Remove a post](#remove-a-post) |
 
 `jm` works from **any** folder. It reads the argument: a file path posts a
-photo (Look), text posts a quote (Read). Each shows a preview and asks before
+photo (Look), text posts a quote (Play). Each shows a preview and asks before
 publishing.
 
 **Examples**
@@ -74,19 +74,19 @@ A photo you took gets `jz: true` in its file. Three ways to set it, all identica
 
 ---
 
-## Give a quote its own page (Read)
+## Give a quote its own page (Play)
 
-Most quotes are read in place on `/read`. A quote worth more can get its own
+Most quotes are read in place on `/play`. A quote worth more can get its own
 hand-designed, interactive page — the ones marked with a ↗ on the index.
 
 Two steps, in order:
 
 1. Post the quote first: `jm "…" --by "…"`. Note its slug — the bit after
-   `/read/` in its URL (e.g. `jim-rohn-we-must-all-suffer`).
+   `/play/` in its URL (e.g. `jim-rohn-we-must-all-suffer`).
 2. Scaffold the page: `jmx <slug>`. This stamps a blank, wired-up page in
    `src/experiences/`. Then `npm run dev` and design it in the browser, live.
 
-`/read/lab` lists every quote and shows which have a page and which are still
+`/play/lab` lists every quote and shows which have a page and which are still
 read in place. `jmx` refuses if the quote doesn't exist yet, or if the page is
 already there.
 

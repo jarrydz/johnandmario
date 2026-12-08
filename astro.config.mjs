@@ -10,5 +10,10 @@ export default defineConfig({
   // Live URL = https://jarrydz.github.io/johnandmario/
   site: 'https://jarrydz.github.io',
   base: '/johnandmario',
-  integrations: [sitemap()],
+  integrations: [
+    sitemap({
+      // /read is a redirect stub. The live section is /play.
+      filter: (page) => !/\/read(\/|$)/.test(new URL(page).pathname),
+    }),
+  ],
 });

@@ -2,13 +2,13 @@
 
 Status: Active. Written 2026-05-28.
 
-This guide covers the practical workflow for adding photos to Look and quotes to Read. The schemas and architectural decisions live in [content-model.md](content-model.md); this doc is about the day-to-day "how do I write a thing".
+This guide covers the practical workflow for adding photos to Look and quotes to Play. The schemas and architectural decisions live in [content-model.md](content-model.md); this doc is about the day-to-day "how do I write a thing".
 
 ## Adding a photo (Look)
 
 Unchanged from existing workflow. Create a markdown file in `src/content/posts/` with photo frontmatter. See [content-model.md](content-model.md) for the `posts` schema. The R2-backed image path is documented in the original brief.
 
-## Adding a quote (Read)
+## Adding a quote (Play)
 
 ### The fast path — Obsidian
 
@@ -78,7 +78,7 @@ Examples:
 
 Date in filename = chronological sort in file listings = matches the `posts` convention.
 
-Slug should be short, hyphenated, lowercase. The filename keeps the date prefix (filesystem sort + uniqueness) but the date is **stripped from the URL** — `2026-05-28-didion-on-keeping-notebook.md` serves at `/read/didion-on-keeping-notebook`. See [ADR 0013](adr/0013-quote-url-pattern.md).
+Slug should be short, hyphenated, lowercase. The filename keeps the date prefix (filesystem sort + uniqueness) but the date is **stripped from the URL** — `2026-05-28-didion-on-keeping-notebook.md` serves at `/play/didion-on-keeping-notebook`. See [ADR 0013](adr/0013-quote-url-pattern.md).
 
 ## Phase 1 setup
 
@@ -119,7 +119,7 @@ To **replace** one of the seed quotes shipped with Phase 1: edit its `.md` file 
 
 ## Bespoke experiences
 
-Any quote can be given its own hand-designed page ([ADR 0015](adr/0015-bespoke-quote-experiences.md)). A `/read/<slug>` page exists **only** if `src/experiences/<slug>.astro` does; quotes without one are read in place on `/read` (no page of their own). On the index, a bespoke quote's card is a link marked with the ↗ badge; the rest are plain cards.
+Any quote can be given its own hand-designed page ([ADR 0015](adr/0015-bespoke-quote-experiences.md)). A `/play/<slug>` page exists **only** if `src/experiences/<slug>.astro` does; quotes without one are read in place on `/play` (no page of their own). On the index, a bespoke quote's card is a link marked with the ↗ badge; the rest are plain cards.
 
 ```bash
 npm run experience <slug>   # e.g. npm run experience jim-rohn-we-must-all-suffer
@@ -127,7 +127,7 @@ npm run experience <slug>   # e.g. npm run experience jim-rohn-we-must-all-suffe
 
 This stamps `src/experiences/<slug>.astro` pre-wired with `ExperienceFrame` (head, back link, full-bleed body) and the quote as real text — open the file and make the art. It refuses if no quote matches the slug or if the page already exists.
 
-Two floors are non-negotiable: the quote stays **real, selectable text** (`<blockquote>` + attribution), and all motion lives behind `@media (prefers-reduced-motion: no-preference)` — the resting styles are the reduced-motion still. Libraries are vendored version-pinned under `src/lib/vendor/` (no CDNs, no `latest`). The workbench at `/read/lab` lists every quote and shows which are bespoke versus read in place.
+Two floors are non-negotiable: the quote stays **real, selectable text** (`<blockquote>` + attribution), and all motion lives behind `@media (prefers-reduced-motion: no-preference)` — the resting styles are the reduced-motion still. Libraries are vendored version-pinned under `src/lib/vendor/` (no CDNs, no `latest`). The workbench at `/play/lab` lists every quote and shows which are bespoke versus read in place.
 
 ## Tag discipline
 
@@ -160,6 +160,6 @@ See [ADR 0006](adr/0006-dual-view-grid-and-immersive.md) for the source-vs-atmos
 ## References
 
 - [content-model.md](content-model.md) — full schema
-- [design-system.md](design-system.md) — Read-mode design principles
+- [design-system.md](design-system.md) — Play-mode design principles
 - [ADR 0009](adr/0009-attribution-optional.md) — attribution optionality
 - [ADR 0010](adr/0010-obsidian-vault-symlink-for-quotes.md) — Obsidian symlink

@@ -13,7 +13,7 @@ Built with [Astro](https://astro.build/) and deployed to GitHub Pages.
 ## Two modes
 
 - **[Look](https://jarrydz.github.io/johnandmario/look)** — the photo archive (6,727 images from the original Tumblr). Image-first, reverse chronological.
-- **[Read](https://jarrydz.github.io/johnandmario/read)** — quotes worth keeping. Quotes are read in place on the index; a quote worth a page gets its own bespoke experience at `/read/<slug>` (ADR 0015).
+- **[Play](https://jarrydz.github.io/johnandmario/play)** — quotes worth keeping. Quotes are read in place on the index; a quote worth a page gets its own bespoke experience at `/play/<slug>` (ADR 0015). Old `/read` URLs redirect here.
 
 `/` is a typographic portal — pick a mode.
 
@@ -97,14 +97,15 @@ Decisions are captured as ADRs in the Obsidian vault and symlinked into
 │   ├── pages/
 │   │   ├── index.astro            # /          → typographic portal
 │   │   ├── look/[...page].astro   # /look      → paginated photo feed
-│   │   ├── read/index.astro       # /read      → quote grid
-│   │   ├── read/[slug].astro      # /read/<slug> → bespoke experience (only if one exists)
+│   │   ├── play/index.astro       # /play      → quote grid
+│   │   ├── play/[slug].astro      # /play/<slug> → bespoke experience (only if one exists)
+│   │   ├── read/[...slug].astro   # /read      → redirect to /play
 │   │   ├── posts/[...id].astro    # /posts/<slug> → single photo (unchanged)
 │   │   ├── archive.astro          # /archive   → photo thumbnail grid with filters
 │   │   ├── search.astro           # /search    → Pagefind UI
 │   │   ├── about.astro
 │   │   └── rss.xml.js
-│   ├── styles/global.css          # @font-face, theme tokens, portal, /read
+│   ├── styles/global.css          # @font-face, theme tokens, portal, /play
 │   ├── consts.ts                  # title, description, CDN base, etc.
 │   └── utils.ts                   # base-path + date helpers
 └── LICENSE                        # MIT — covers code only, not images

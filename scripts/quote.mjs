@@ -1,5 +1,5 @@
 /**
- * quote.mjs — add ONE quote to the Read feed, end to end.
+ * quote.mjs — add ONE quote to the Play feed, end to end.
  *
  * The text-only counterpart to img.mjs. A quote is just a short markdown file:
  * the quote is the body, the attribution and source live in frontmatter. No
@@ -252,7 +252,7 @@ async function main() {
   console.log(`  source    ${[sourceText, sourceYear].filter(Boolean).join(', ') || '—'}`);
   console.log(`  tags      ${tags.join(', ') || '—'}`);
   console.log(`  file      src/content/quotes/${filename}`);
-  console.log(`  url       ${SITE_BASE}/read/${slug}/`);
+  console.log(`  url       ${SITE_BASE}/play/${slug}/`);
   console.log('────────────────────────────────────────────\n');
 
   if (!skipConfirm && !dryRun && process.stdin.isTTY) {
@@ -285,7 +285,7 @@ async function main() {
       console.log(`\nCommitted, not pushed (--no-push). Run "git push" to deploy.`);
     } else {
       await gitPush('HEAD');
-      console.log(`\n✓ Pushed. Live in ~1–2 min at ${SITE_BASE}/read/${slug}/`);
+      console.log(`\n✓ Pushed. Live in ~1–2 min at ${SITE_BASE}/play/${slug}/`);
     }
   } catch (e) {
     console.error(

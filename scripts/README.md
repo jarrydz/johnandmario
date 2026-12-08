@@ -56,7 +56,7 @@ New uploads land under the `new/` prefix in R2, keeping them apart from the
 archived originals. The Anthropic key is read from the macOS Keychain by the
 npm script, exactly like `caption`.
 
-## Add a quote to Read
+## Add a quote to Play
 
 Quotes are text only — no image, no R2, no API key. `img.mjs`'s lightweight
 sibling.

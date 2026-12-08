@@ -1,0 +1,57 @@
+---
+import fs from 'node:fs';
+import path from 'node:path';
+import type { GetStaticPaths } from 'astro';
+import { getCollection } from 'astro:content';
+import { quoteSlug, withBase } from '../../utils';
+
+/**
+ * Old /read URLs. GitHub Pages has no server redirects, and Astro's
+ * `redirects` config emits locations without the /johnandmario base, so
+ * these are real HTML files: meta refresh for no-JS, location.replace for
+ * the instant hop. One page for the index, /read/lab, and every experience.
+ *
+ * Slugs come from the filesystem, not import.meta.glob — globbing the
+ * experience modules would inline all of their CSS into every redirect.
+ */
+export const getStaticPaths = (async () => {
+  const dir = path.join(process.cwd(), 'src/experiences');
+  const experienceSlugs = new Set(
+    fs
+      .readdirSync(dir)
+      .filter((name) => name.endsWith('.astro'))
+      .map((name) => name.slice(0, -'.astro'.length)),
+  );
+  const quotes = await getCollection('quotes');
+  const slugs = quotes
+    .map((quote) => quoteSlug(quote.id))
+    .filter((slug) => experienceSlugs.has(slug));
+
+  return [
+    { params: { slug: undefined } },
+    { params: { slug: 'lab' } },
+    ...slugs.map((slug) => ({ params: { slug } })),
+  ];
+}) satisfies GetStaticPaths;
+
+const slug = Astro.params.slug;
+const href = withBase(slug ? `/play/${slug}/` : '/play/');
+const canonical = new URL(href, Astro.site);
+---
+
+<!doctype html>
+<html lang="en-GB" data-pagefind-ignore="all">
+  <head>
+    <meta charset="utf-8" />
+    <title>Redirecting…</title>
+    <meta name="robots" content="noindex" />
+    <link rel="canonical" href={canonical} />
+    <meta http-equiv="refresh" content={`0;url=${href}`} />
+    <script is:inline define:vars={{ href }}>
+      location.replace(href);
+    </script>
+  </head>
+  <body>
+    <p><a href={href}>Continue</a></p>
+  </body>
+</html>
