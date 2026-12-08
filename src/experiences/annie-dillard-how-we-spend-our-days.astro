@@ -25,9 +25,10 @@ import ExperienceFrame from '../layouts/ExperienceFrame.astro';
  * light at the end. The percentage is that same span.
  *
  * Legibility floor (ADR 0015): the quote is server-rendered text, clipped off
- * screen the way the listening page does it. The only sentence on the wall is
- * the question. Motion is the one colour change, and it lives only in the
- * no-preference block — under prefers-reduced-motion a square simply is light.
+ * screen the way the listening page does it. The grid carries the page — no
+ * sentence under it. Its accessible name says which span it is showing.
+ * Motion is the one colour change, and it lives only in the no-preference
+ * block — under prefers-reduced-motion a square simply is light.
  */
 
 interface Props {
@@ -60,10 +61,9 @@ const ROWS = MINUTES / COLUMNS;
     </p>
 
     <div class="composition">
-      <div class="field" data-field aria-hidden="true">
+      <div class="field" data-field role="img" aria-label="The minutes of today.">
         {Array.from({ length: MINUTES }, () => <span class="pixel"></span>)}
       </div>
-      <p class="line" data-line>The day is fading. What will you do?</p>
     </div>
 
     <nav class="levels" aria-label="Scale. Minus zooms out, plus zooms in." data-levels>
@@ -96,10 +96,9 @@ const ROWS = MINUTES / COLUMNS;
         var clock = stage.querySelector('[data-clock]');
         var pctEl = stage.querySelector('[data-pct]');
         var spoken = stage.querySelector('[data-spoken]');
-        var line = stage.querySelector('[data-line]');
         var levels = stage.querySelector('[data-levels]');
         var announce = stage.querySelector('[data-announce]');
-        if (!field || !clock || !pctEl || !spoken || !line) return;
+        if (!field || !clock || !pctEl || !spoken) return;
 
         // This page owns the pinch. The frame allows a page zoom; take it
         // back here only, so the other experiences are left alone. WebKit
@@ -207,13 +206,6 @@ const ROWS = MINUTES / COLUMNS;
           return { cols: 6, rows: 5 };
         }
 
-        var SENTENCE = {
-          day: 'The day is fading. What will you do?',
-          week: 'The week is fading. What will you do?',
-          month: 'The month is fading. What will you do?',
-          year: 'The year is fading. What will you do?',
-        };
-
         function measure(now) {
           if (level === 'week') {
             var weekStart = startOfWeek(now);
@@ -230,7 +222,7 @@ const ROWS = MINUTES / COLUMNS;
             week.clock = weekday;
             week.pctText = week.pct + '% of the week left';
             week.spoken = weekday + '. ' + week.pct + ' percent of the week left.';
-            week.line = SENTENCE.week;
+            week.grid = 'The hours of this week. ' + week.spoken;
             return week;
           }
           if (level === 'month') {
@@ -246,7 +238,7 @@ const ROWS = MINUTES / COLUMNS;
             month.clock = dateLabel;
             month.pctText = month.pct + '% of ' + monthName + ' left';
             month.spoken = dateLabel + '. ' + month.pct + ' percent of ' + monthName + ' left.';
-            month.line = SENTENCE.month;
+            month.grid = 'The days of ' + monthName + '. ' + month.spoken;
             return month;
           }
           if (level === 'year') {
@@ -261,7 +253,7 @@ const ROWS = MINUTES / COLUMNS;
             year.clock = yearLabel;
             year.pctText = year.pct + '% of the year left';
             year.spoken = yearLabel + '. ' + year.pct + ' percent of the year left.';
-            year.line = SENTENCE.year;
+            year.grid = 'The days of ' + yearLabel + '. ' + year.spoken;
             return year;
           }
           var dayStart = startOfDay(now);
@@ -279,7 +271,7 @@ const ROWS = MINUTES / COLUMNS;
           day.clock = clockText;
           day.pctText = day.pct + '% left';
           day.spoken = spokenClock + '. ' + day.pct + ' percent of the day left.';
-          day.line = SENTENCE.day;
+          day.grid = 'The minutes of today. ' + day.spoken;
           return day;
         }
 
@@ -320,7 +312,7 @@ const ROWS = MINUTES / COLUMNS;
           if (clock.textContent !== s.clock) clock.textContent = s.clock;
           if (pctEl.textContent !== s.pctText) pctEl.textContent = s.pctText;
           if (spoken.textContent !== s.spoken) spoken.textContent = s.spoken;
-          if (line.textContent !== s.line) line.textContent = s.line;
+          if (field.getAttribute('aria-label') !== s.grid) field.setAttribute('aria-label', s.grid);
         }
 
         function syncLevels() {
@@ -342,7 +334,7 @@ const ROWS = MINUTES / COLUMNS;
             field.style.opacity = '1';
             field.style.transform = 'none';
             paint();
-            if (announce) announce.textContent = line.textContent + ' ' + spoken.textContent;
+            if (announce) announce.textContent = field.getAttribute('aria-label');
             return;
           }
           // The field in view recedes; the next one settles in its place.
@@ -354,7 +346,7 @@ const ROWS = MINUTES / COLUMNS;
           zoomTimer = window.setTimeout(function () {
             zooming = false;
             paint();
-            if (announce) announce.textContent = line.textContent + ' ' + spoken.textContent;
+            if (announce) announce.textContent = field.getAttribute('aria-label');
             field.style.transition = 'none';
             field.style.opacity = '0';
             field.style.transform = dir > 0 ? 'scale(0.96)' : 'scale(1.045)';
@@ -557,18 +549,15 @@ const ROWS = MINUTES / COLUMNS;
       calc(2 * clamp(1.1rem, 3vw, 1.8rem) + 0.45rem);
   }
 
-  /* The field and its caption are one object, centred. Same arrangement in
-     portrait and landscape — only the scale changes. */
+  /* The field alone, centred in the space between the corner labels.
+     Same arrangement in portrait and landscape — only the scale changes. */
   .composition {
     width: 100%;
     height: 100%;
     min-height: 0;
     container-type: size;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: clamp(0.85rem, 2.2vh, 1.35rem);
+    display: grid;
+    place-items: center;
   }
 
   /* Same type, size, colour, and corner inset as Silence on the listening
@@ -608,8 +597,8 @@ const ROWS = MINUTES / COLUMNS;
   .field {
     --cols: 40;
     --rows: 36;
-    width: min(100cqw, calc((100cqh - 3.2rem) * var(--cols) / var(--rows)));
-    max-height: calc(100cqh - 3.2rem);
+    width: min(100cqw, calc(100cqh * var(--cols) / var(--rows)));
+    max-height: 100%;
     aspect-ratio: 40 / 36;
     transform-origin: center;
     display: grid;
@@ -627,21 +616,6 @@ const ROWS = MINUTES / COLUMNS;
   }
   .pixel.is-spent {
     background: #e7e0d4;
-  }
-
-  .line {
-    flex: none;
-    margin: 0;
-    max-width: 40rem;
-    padding-inline: 0.25rem;
-    text-align: center;
-    font-family: var(--font-serif, Georgia, serif);
-    font-weight: 450;
-    font-size: clamp(0.98rem, 2.4vw, 1.2rem);
-    letter-spacing: -0.011em;
-    line-height: 1.35;
-    color: rgba(237, 228, 221, 0.82);
-    text-wrap: balance;
   }
 
   .sr-quote {
@@ -698,8 +672,8 @@ const ROWS = MINUTES / COLUMNS;
 
   @supports not (width: 1cqw) {
     .field {
-      width: min(100%, calc((100dvh - 12rem) * var(--cols) / var(--rows)));
-      max-height: calc(100dvh - 12rem);
+      width: min(100%, calc((100dvh - 9rem) * var(--cols) / var(--rows)));
+      max-height: calc(100dvh - 9rem);
     }
   }
 </style>
