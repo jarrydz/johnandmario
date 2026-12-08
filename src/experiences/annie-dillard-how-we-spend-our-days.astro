@@ -10,13 +10,19 @@ import ExperienceFrame from '../layouts/ExperienceFrame.astro';
  * viewport but does not reflow, so portrait and landscape keep the same
  * composition. Light squares are minutes already gone; dark squares are the
  * minutes left. At each local minute a dark square turns light — no reload,
- * no sound. The corner counter is the time until local midnight and the
- * share of the day still left.
+ * no sound. The corner reads the viewer's local time — their clock and
+ * their 12- or 24-hour habit — then the percentage of the day still left.
  *
- * A DST day is shorter or longer than 24 hours. The counter is the real time
- * until the next local midnight. The field still holds 1,440 squares, each an
- * equal share of that midnight-to-midnight span, so it runs from all dark at
- * midnight to all light at the next one.
+ * Pinch apart (or minus) zooms out: the week is 168 hours in a 14×12 field,
+ * the month is that month's days, the year is its 365 or 366 days. Pinch
+ * together (or plus) comes back. The week starts on the locale's first day,
+ * Monday when the locale doesn't say. Each field keeps one shape and only
+ * scales. A short last row is centred so the count stays honest.
+ *
+ * A DST day is shorter or longer than 24 hours. Every field is an equal
+ * share of its real local span — midnight to midnight, week to week, the
+ * first to the next first — so it runs from all dark at the start to all
+ * light at the end. The percentage is that same span.
  *
  * Legibility floor (ADR 0015): the quote is server-rendered text, clipped off
  * screen the way the listening page does it. The only sentence on the wall is
@@ -49,15 +55,23 @@ const ROWS = MINUTES / COLUMNS;
       <span class="counter-spoken" data-spoken></span>
       <span data-clock aria-hidden="true">––:––</span>
       <span class="counter-sep" aria-hidden="true">·</span>
-      <span data-pct aria-hidden="true">––%</span>
+      <span data-pct aria-hidden="true">––% left</span>
+      <span class="counter-spoken" data-announce aria-live="polite"></span>
     </p>
 
     <div class="composition">
       <div class="field" data-field aria-hidden="true">
         {Array.from({ length: MINUTES }, () => <span class="pixel"></span>)}
       </div>
-      <p class="line">The day is fading. What will you do?</p>
+      <p class="line" data-line>The day is fading. What will you do?</p>
     </div>
+
+    <nav class="levels" aria-label="Scale. Minus zooms out, plus zooms in." data-levels>
+      <button type="button" data-level="day" aria-pressed="true">Day</button>
+      <button type="button" data-level="week" aria-pressed="false">Week</button>
+      <button type="button" data-level="month" aria-pressed="false">Month</button>
+      <button type="button" data-level="year" aria-pressed="false">Year</button>
+    </nav>
 
     <blockquote class="sr-quote">
       <p>{body}</p>
@@ -82,93 +96,312 @@ const ROWS = MINUTES / COLUMNS;
         var clock = stage.querySelector('[data-clock]');
         var pctEl = stage.querySelector('[data-pct]');
         var spoken = stage.querySelector('[data-spoken]');
-        if (!field || !clock || !pctEl || !spoken) return;
+        var line = stage.querySelector('[data-line]');
+        var levels = stage.querySelector('[data-levels]');
+        var announce = stage.querySelector('[data-announce]');
+        if (!field || !clock || !pctEl || !spoken || !line) return;
+
+        // This page owns the pinch. The frame allows a page zoom; take it
+        // back here only, so the other experiences are left alone. WebKit
+        // still zooms on gesture* unless those are cancelled.
+        document.documentElement.style.touchAction = 'none';
+        document.body.style.touchAction = 'none';
 
         var MINUTES = Number(stage.getAttribute('data-minutes')) || 1440;
-        var pixels = field.children;
+        var LEVELS = ['day', 'week', 'month', 'year'];
+        var level = 'day';
         var timer = 0;
+        var zoomTimer = 0;
+        var zooming = false;
+        var steppedAt = 0;
+        var proto = field.firstElementChild.cloneNode(false);
 
-        function bounds(now) {
-          var start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-          var end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0, 0);
-          return { start: start, end: end, total: end.getTime() - start.getTime() };
+        var motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+        var reduce = motion.matches;
+        motion.addEventListener('change', function () {
+          reduce = motion.matches;
+        });
+
+        // 1 = Monday … 7 = Sunday, then Date.getDay()'s 0 = Sunday.
+        function weekStartsOn() {
+          // The same locale the clock and the date use, not a stale language tag.
+          var tag = navigator.language;
+          try {
+            tag = Intl.DateTimeFormat().resolvedOptions().locale || tag;
+            var loc = new Intl.Locale(tag);
+            var info = loc.weekInfo || (loc.getWeekInfo && loc.getWeekInfo());
+            if (info && info.firstDay) return info.firstDay === 7 ? 0 : info.firstDay;
+          } catch (e) {
+            /* Monday, which is where this week starts in Australia. */
+          }
+          return 1;
+        }
+        var weekOrigin = weekStartsOn();
+
+        function startOfDay(now) {
+          return new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
         }
 
-        function plural(n, word) {
-          return n + ' ' + word + (n === 1 ? '' : 's');
+        function startOfWeek(now) {
+          var start = startOfDay(now);
+          var diff = (start.getDay() - weekOrigin + 7) % 7;
+          start.setDate(start.getDate() - diff);
+          return start;
         }
 
-        // Minutes already gone, time left until local midnight, and the
-        // percentage of that midnight-to-midnight span still ahead.
-        function read(now) {
-          var b = bounds(now);
-          var total = b.total;
-          var elapsed = Math.min(Math.max(now.getTime() - b.start.getTime(), 0), total);
+        // Share `count` cells across a real local span. A normal day is one
+        // cell per minute; a DST day, week, or month still fills exactly.
+        function share(start, end, count, now) {
+          var total = end.getTime() - start.getTime();
+          var elapsed = Math.min(Math.max(now.getTime() - start.getTime(), 0), total);
           var gone = 0;
           if (total > 0) {
-            // The epsilon keeps a value that lands on a minute from flooring
-            // a hair short. It is far smaller than the gap to the next minute.
-            gone = Math.floor((elapsed / total) * MINUTES + 1e-6);
-            if (gone > MINUTES) gone = MINUTES;
+            gone = Math.floor((elapsed / total) * count + 1e-6);
+            if (gone > count) gone = count;
             if (gone < 0) gone = 0;
           }
-          var leftMs = Math.max(0, b.end.getTime() - now.getTime());
-          var leftMin = Math.ceil(leftMs / 60000);
-          var hh = Math.floor(leftMin / 60);
-          var mm = leftMin % 60;
-          var pct = total > 0 ? Math.round((leftMs / total) * 100) : 0;
-          var hours = Math.floor(leftMin / 60);
-          var mins = leftMin % 60;
-          var say = '';
-          if (hours > 0 && mins > 0) say = plural(hours, 'hour') + ' ' + plural(mins, 'minute');
-          else if (hours > 0) say = plural(hours, 'hour');
-          else say = plural(mins, 'minute');
-          say += ' left. ' + pct + ' percent of the day remaining.';
-          return {
-            gone: gone,
-            clock: String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0'),
-            pct: pct + '%',
-            spoken: say,
-          };
+          var left = Math.max(0, end.getTime() - now.getTime());
+          var pct = total > 0 ? Math.round((left / total) * 100) : 0;
+          return { start: start, end: end, gone: gone, pct: pct, count: count };
+        }
+
+        // The corner is a clock, not a countdown: the viewer's own hour and
+        // minute, in their locale's 12- or 24-hour habit, kept compact
+        // ("5:16pm", "17:16").
+        function formatClock(now) {
+          try {
+            var parts = new Intl.DateTimeFormat(undefined, {
+              hour: 'numeric',
+              minute: '2-digit',
+            }).formatToParts(now);
+            var hour = '';
+            var minute = '';
+            var dayPeriod = '';
+            for (var i = 0; i < parts.length; i++) {
+              var part = parts[i];
+              if (part.type === 'hour') hour = part.value;
+              else if (part.type === 'minute') minute = part.value;
+              else if (part.type === 'dayPeriod') dayPeriod = part.value;
+            }
+            if (!hour) throw new Error('no hour');
+            var clockText = hour + ':' + minute;
+            if (dayPeriod) clockText += dayPeriod.replace(/[\s.]/g, '').toLowerCase();
+            return clockText;
+          } catch (e) {
+            return now.getHours() + ':' + String(now.getMinutes()).padStart(2, '0');
+          }
+        }
+
+        function leap(year) {
+          return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+        }
+
+        // One shape per level, the same on a phone and a desk. The day is
+        // 40×36. The week matches its proportion (14×12). A month stays near
+        // that proportion; a year uses the week's proportion again.
+        function shapeFor(name, count) {
+          if (name === 'day') return { cols: 40, rows: 36 };
+          if (name === 'week') return { cols: 14, rows: 12 };
+          if (name === 'year') return { cols: 21, rows: 18 };
+          if (count > 30) return { cols: 7, rows: 5 };
+          return { cols: 6, rows: 5 };
+        }
+
+        var SENTENCE = {
+          day: 'The day is fading. What will you do?',
+          week: 'The week is fading. What will you do?',
+          month: 'The month is fading. What will you do?',
+          year: 'The year is fading. What will you do?',
+        };
+
+        function measure(now) {
+          if (level === 'week') {
+            var weekStart = startOfWeek(now);
+            var weekEnd = new Date(
+              weekStart.getFullYear(),
+              weekStart.getMonth(),
+              weekStart.getDate() + 7,
+              0, 0, 0, 0,
+            );
+            var week = share(weekStart, weekEnd, 168, now);
+            var weekday = now.toLocaleDateString(undefined, { weekday: 'long' });
+            week.cols = 14;
+            week.rows = 12;
+            week.clock = weekday;
+            week.pctText = week.pct + '% of the week left';
+            week.spoken = weekday + '. ' + week.pct + ' percent of the week left.';
+            week.line = SENTENCE.week;
+            return week;
+          }
+          if (level === 'month') {
+            var monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+            var monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+            var daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+            var month = share(monthStart, monthEnd, daysInMonth, now);
+            var shape = shapeFor('month', daysInMonth);
+            var dateLabel = now.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+            var monthName = now.toLocaleDateString(undefined, { month: 'long' });
+            month.cols = shape.cols;
+            month.rows = shape.rows;
+            month.clock = dateLabel;
+            month.pctText = month.pct + '% of ' + monthName + ' left';
+            month.spoken = dateLabel + '. ' + month.pct + ' percent of ' + monthName + ' left.';
+            month.line = SENTENCE.month;
+            return month;
+          }
+          if (level === 'year') {
+            var yearStart = new Date(now.getFullYear(), 0, 1);
+            var yearEnd = new Date(now.getFullYear() + 1, 0, 1);
+            var daysInYear = leap(now.getFullYear()) ? 366 : 365;
+            var year = share(yearStart, yearEnd, daysInYear, now);
+            var yearShape = shapeFor('year', daysInYear);
+            var yearLabel = String(now.getFullYear());
+            year.cols = yearShape.cols;
+            year.rows = yearShape.rows;
+            year.clock = yearLabel;
+            year.pctText = year.pct + '% of the year left';
+            year.spoken = yearLabel + '. ' + year.pct + ' percent of the year left.';
+            year.line = SENTENCE.year;
+            return year;
+          }
+          var dayStart = startOfDay(now);
+          var dayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0, 0);
+          var day = share(dayStart, dayEnd, MINUTES, now);
+          var clockText = formatClock(now);
+          var spokenClock = clockText;
+          try {
+            spokenClock = now.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+          } catch (e) {
+            /* compact clock is enough */
+          }
+          day.cols = 40;
+          day.rows = 36;
+          day.clock = clockText;
+          day.pctText = day.pct + '% left';
+          day.spoken = spokenClock + '. ' + day.pct + ' percent of the day left.';
+          day.line = SENTENCE.day;
+          return day;
+        }
+
+        function applyShape(cols, rows, count) {
+          field.style.setProperty('--cols', String(cols));
+          field.style.setProperty('--rows', String(rows));
+          field.style.gridTemplateColumns = 'repeat(' + cols + ', minmax(0, 1fr))';
+          field.style.gridTemplateRows = 'repeat(' + rows + ', minmax(0, 1fr))';
+          field.style.aspectRatio = cols + ' / ' + rows;
+          var key = cols + 'x' + rows + 'x' + count;
+          if (field.getAttribute('data-shape') === key && field.children.length === count) return;
+          var frag = document.createDocumentFragment();
+          for (var i = 0; i < count; i++) frag.appendChild(proto.cloneNode(false));
+          field.replaceChildren(frag);
+          var last = count - cols * (Math.ceil(count / cols) - 1);
+          if (last > 0 && last < cols) {
+            var start = Math.floor((cols - last) / 2) + 1;
+            field.children[count - last].style.gridColumnStart = String(start);
+          }
+          field.setAttribute('data-shape', key);
+          field.removeAttribute('data-gone');
         }
 
         function paint() {
-          var s = read(new Date());
+          if (zooming) return;
+          var s = measure(new Date());
+          applyShape(s.cols, s.rows, s.count);
+          var pixels = field.children;
           var prev = field.hasAttribute('data-gone') ? Number(field.getAttribute('data-gone')) : -1;
           if (prev < 0 || s.gone < prev) {
             for (var i = 0; i < pixels.length; i++) {
               pixels[i].classList.toggle('is-spent', i < s.gone);
             }
           } else if (s.gone > prev) {
-            for (var j = prev; j < s.gone && j < pixels.length; j++) {
-              pixels[j].classList.add('is-spent');
-            }
+            for (var j = prev; j < s.gone && j < pixels.length; j++) pixels[j].classList.add('is-spent');
           }
           field.setAttribute('data-gone', String(s.gone));
           if (clock.textContent !== s.clock) clock.textContent = s.clock;
-          if (pctEl.textContent !== s.pct) pctEl.textContent = s.pct;
+          if (pctEl.textContent !== s.pctText) pctEl.textContent = s.pctText;
           if (spoken.textContent !== s.spoken) spoken.textContent = s.spoken;
+          if (line.textContent !== s.line) line.textContent = s.line;
+        }
+
+        function syncLevels() {
+          if (!levels) return;
+          var buttons = levels.querySelectorAll('[data-level]');
+          for (var i = 0; i < buttons.length; i++) {
+            buttons[i].setAttribute('aria-pressed', buttons[i].getAttribute('data-level') === level ? 'true' : 'false');
+          }
+        }
+
+        function setLevel(next, dir) {
+          if (LEVELS.indexOf(next) < 0 || next === level) return;
+          level = next;
+          syncLevels();
+          window.clearTimeout(zoomTimer);
+          if (reduce || !stage.classList.contains('is-ready')) {
+            zooming = false;
+            field.style.transition = 'none';
+            field.style.opacity = '1';
+            field.style.transform = 'none';
+            paint();
+            if (announce) announce.textContent = line.textContent + ' ' + spoken.textContent;
+            return;
+          }
+          // The field in view recedes; the next one settles in its place.
+          // One step, not a scrub — a pinch commits a single level.
+          zooming = true;
+          field.style.transition = 'opacity 0.42s ease, transform 0.42s ease';
+          field.style.opacity = '0';
+          field.style.transform = dir > 0 ? 'scale(1.045)' : 'scale(0.96)';
+          zoomTimer = window.setTimeout(function () {
+            zooming = false;
+            paint();
+            if (announce) announce.textContent = line.textContent + ' ' + spoken.textContent;
+            field.style.transition = 'none';
+            field.style.opacity = '0';
+            field.style.transform = dir > 0 ? 'scale(0.96)' : 'scale(1.045)';
+            void field.offsetWidth;
+            field.style.transition = 'opacity 0.5s ease, transform 0.5s ease';
+            field.style.opacity = '1';
+            field.style.transform = 'none';
+          }, 420);
+        }
+
+        function step(dir) {
+          var index = LEVELS.indexOf(level) + dir;
+          if (index < 0 || index >= LEVELS.length) return;
+          setLevel(LEVELS[index], dir);
+        }
+
+        // A pinch can fire from both touch and the WebKit gesture. One step
+        // until the fingers settle.
+        function go(dir) {
+          var t = Date.now();
+          if (t - steppedAt < 480) return;
+          var index = LEVELS.indexOf(level) + dir;
+          if (index < 0 || index >= LEVELS.length) return;
+          steppedAt = t;
+          setLevel(LEVELS[index], dir);
         }
 
         function msUntilMinute(now) {
           return 60000 - (now.getSeconds() * 1000 + now.getMilliseconds()) + 40;
         }
 
-        function msUntilPixel(now) {
-          var b = bounds(now);
-          if (b.total <= 0) return 60000;
-          var elapsed = now.getTime() - b.start.getTime();
-          var exact = (elapsed / b.total) * MINUTES;
+        function msUntilCell(now) {
+          var s = measure(now);
+          var total = s.end.getTime() - s.start.getTime();
+          if (total <= 0) return 60000;
+          var elapsed = now.getTime() - s.start.getTime();
+          var exact = (elapsed / total) * s.count;
           var next = Math.floor(exact) + 1;
-          if (next > MINUTES) return b.end.getTime() - now.getTime() + 40;
-          var at = b.start.getTime() + (next / MINUTES) * b.total;
+          if (next > s.count) return s.end.getTime() - now.getTime() + 40;
+          var at = s.start.getTime() + (next / s.count) * total;
           return at - now.getTime() + 40;
         }
 
         function schedule() {
           var now = new Date();
-          var wait = Math.min(msUntilMinute(now), msUntilPixel(now));
-          if (wait < 80) wait = Math.min(msUntilMinute(now), msUntilPixel(new Date(now.getTime() + 80)));
+          var wait = Math.min(msUntilMinute(now), msUntilCell(now));
+          if (wait < 80) wait = Math.min(msUntilMinute(now), msUntilCell(new Date(now.getTime() + 80)));
           timer = window.setTimeout(tick, Math.max(200, wait));
         }
 
@@ -176,6 +409,110 @@ const ROWS = MINUTES / COLUMNS;
           paint();
           schedule();
         }
+
+        if (levels) {
+          levels.addEventListener('click', function (e) {
+            var button = e.target.closest('[data-level]');
+            if (!button) return;
+            var next = button.getAttribute('data-level');
+            setLevel(next, LEVELS.indexOf(next) - LEVELS.indexOf(level));
+          });
+        }
+
+        window.addEventListener('keydown', function (e) {
+          if (e.metaKey || e.ctrlKey || e.altKey) return;
+          var tag = e.target && e.target.tagName;
+          if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+          // Minus zooms out toward the year. Plus comes back toward the day.
+          if (e.key === '-' || e.key === '_') {
+            e.preventDefault();
+            step(1);
+          } else if (e.key === '+' || e.key === '=') {
+            e.preventDefault();
+            step(-1);
+          }
+        });
+
+        // Fingers apart: zoom out (day → year). Fingers together: back.
+        var pinch = null;
+        function pinchDistance(touches) {
+          var dx = touches[0].clientX - touches[1].clientX;
+          var dy = touches[0].clientY - touches[1].clientY;
+          return Math.hypot(dx, dy);
+        }
+        document.addEventListener(
+          'touchstart',
+          function (e) {
+            if (e.touches.length === 2) pinch = { dist: pinchDistance(e.touches) };
+          },
+          { passive: true },
+        );
+        document.addEventListener(
+          'touchmove',
+          function (e) {
+            if (e.touches.length < 2 || !pinch) return;
+            e.preventDefault();
+            var scale = pinchDistance(e.touches) / pinch.dist;
+            if (scale > 1.16) {
+              pinch = { dist: pinchDistance(e.touches) };
+              go(1);
+            } else if (scale < 0.86) {
+              pinch = { dist: pinchDistance(e.touches) };
+              go(-1);
+            }
+          },
+          { passive: false },
+        );
+        document.addEventListener('touchend', function (e) {
+          if (e.touches.length < 2) pinch = null;
+        });
+        document.addEventListener('touchcancel', function () {
+          pinch = null;
+        });
+
+        document.addEventListener(
+          'gesturestart',
+          function (e) {
+            e.preventDefault();
+          },
+          { passive: false },
+        );
+        document.addEventListener(
+          'gesturechange',
+          function (e) {
+            e.preventDefault();
+            if (e.scale > 1.16) go(1);
+            else if (e.scale < 0.86) go(-1);
+          },
+          { passive: false },
+        );
+        document.addEventListener(
+          'gestureend',
+          function (e) {
+            e.preventDefault();
+          },
+          { passive: false },
+        );
+
+        // A trackpad pinch arrives as a wheel with ctrl held. Apart is a
+        // negative delta in Chrome and Safari; that zooms out, matching the touch.
+        var wheelAccum = 0;
+        var wheelLock = 0;
+        window.addEventListener(
+          'wheel',
+          function (e) {
+            if (!e.ctrlKey) return;
+            e.preventDefault();
+            var nowMs = Date.now();
+            if (nowMs < wheelLock) return;
+            wheelAccum += e.deltaY;
+            if (Math.abs(wheelAccum) < 40) return;
+            go(wheelAccum < 0 ? 1 : -1);
+            wheelAccum = 0;
+            wheelLock = nowMs + 480;
+          },
+          { passive: false },
+        );
 
         // Before the first paint: the squares must already show this minute,
         // not fade in from an all-dark field.
@@ -209,6 +546,7 @@ const ROWS = MINUTES / COLUMNS;
     place-items: center;
     box-sizing: border-box;
     overflow: hidden;
+    touch-action: none;
     background: #141311;
     color: #ede4dd;
     /* The counter and Back are fixed corner labels. This padding is their
@@ -264,13 +602,16 @@ const ROWS = MINUTES / COLUMNS;
     white-space: nowrap;
   }
 
-  /* 40 × 36 = 1,440. Fixed shape: the field scales, it does not reflow.
-     Leave room for the caption. A 1px gap shifts a cell by a fraction of a
-     pixel — the squares stay square. */
+  /* The day is 40×36. Other levels set --cols and --rows; the field
+     scales, it does not reflow. A 1px gap shifts a cell by a fraction of
+     a pixel — the squares stay square. */
   .field {
-    width: min(100cqw, calc((100cqh - 3.2rem) * 40 / 36));
+    --cols: 40;
+    --rows: 36;
+    width: min(100cqw, calc((100cqh - 3.2rem) * var(--cols) / var(--rows)));
     max-height: calc(100cqh - 3.2rem);
     aspect-ratio: 40 / 36;
+    transform-origin: center;
     display: grid;
     grid-template-columns: repeat(40, minmax(0, 1fr));
     grid-template-rows: repeat(36, minmax(0, 1fr));
@@ -321,9 +662,43 @@ const ROWS = MINUTES / COLUMNS;
     }
   }
 
+  /* Bottom-right, opposite Back. The current scale is the one you can read. */
+  .levels {
+    position: fixed;
+    z-index: 100;
+    right: 0;
+    bottom: 0;
+    margin: 0;
+    padding: clamp(1.1rem, 3vw, 1.8rem) var(--pad-x);
+    display: flex;
+    gap: 0.15rem;
+    font-family: var(--font-display, system-ui, sans-serif);
+    font-weight: 500;
+    font-size: 0.78rem;
+    letter-spacing: 0.01em;
+    line-height: 1;
+  }
+  .levels button {
+    appearance: none;
+    background: none;
+    border: 0;
+    margin: 0;
+    padding: 0.55rem 0.35rem;
+    font: inherit;
+    color: rgba(243, 236, 228, 0.32);
+    cursor: inherit;
+  }
+  .levels button[aria-pressed='true'] {
+    color: rgba(243, 236, 228, 0.78);
+  }
+  .levels button:focus-visible {
+    outline: 1px solid currentColor;
+    outline-offset: 3px;
+  }
+
   @supports not (width: 1cqw) {
     .field {
-      width: min(100%, calc((100dvh - 12rem) * 40 / 36));
+      width: min(100%, calc((100dvh - 12rem) * var(--cols) / var(--rows)));
       max-height: calc(100dvh - 12rem);
     }
   }
