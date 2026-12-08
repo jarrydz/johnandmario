@@ -10,13 +10,13 @@ import ExperienceFrame from '../layouts/ExperienceFrame.astro';
  * viewport but does not reflow, so portrait and landscape keep the same
  * composition. Light squares are minutes already gone; dark squares are the
  * minutes left. At each local minute a dark square turns light — no reload,
- * no sound. The corner counter is the time until local midnight and the
- * share of the day still left.
+ * no sound. The corner reads the viewer's local time — their clock and
+ * their 12- or 24-hour habit — then the percentage of the day still left.
  *
- * A DST day is shorter or longer than 24 hours. The counter is the real time
- * until the next local midnight. The field still holds 1,440 squares, each an
- * equal share of that midnight-to-midnight span, so it runs from all dark at
- * midnight to all light at the next one.
+ * A DST day is shorter or longer than 24 hours. The field still holds 1,440
+ * squares, each an equal share of that midnight-to-midnight span, so it runs
+ * from all dark at midnight to all light at the next one. The percentage is
+ * that same span.
  *
  * Legibility floor (ADR 0015): the quote is server-rendered text, clipped off
  * screen the way the listening page does it. The only sentence on the wall is
@@ -49,7 +49,7 @@ const ROWS = MINUTES / COLUMNS;
       <span class="counter-spoken" data-spoken></span>
       <span data-clock aria-hidden="true">––:––</span>
       <span class="counter-sep" aria-hidden="true">·</span>
-      <span data-pct aria-hidden="true">––%</span>
+      <span data-pct aria-hidden="true">––% left</span>
     </p>
 
     <div class="composition">
@@ -94,12 +94,35 @@ const ROWS = MINUTES / COLUMNS;
           return { start: start, end: end, total: end.getTime() - start.getTime() };
         }
 
-        function plural(n, word) {
-          return n + ' ' + word + (n === 1 ? '' : 's');
+        // The corner is a clock, not a countdown: the viewer's own hour and
+        // minute, in their locale's 12- or 24-hour habit, kept compact
+        // ("5:16pm", "17:16"), then the share of the day still left.
+        function formatClock(now) {
+          try {
+            var parts = new Intl.DateTimeFormat(undefined, {
+              hour: 'numeric',
+              minute: '2-digit',
+            }).formatToParts(now);
+            var hour = '';
+            var minute = '';
+            var dayPeriod = '';
+            for (var i = 0; i < parts.length; i++) {
+              var part = parts[i];
+              if (part.type === 'hour') hour = part.value;
+              else if (part.type === 'minute') minute = part.value;
+              else if (part.type === 'dayPeriod') dayPeriod = part.value;
+            }
+            if (!hour) throw new Error('no hour');
+            var clock = hour + ':' + minute;
+            if (dayPeriod) clock += dayPeriod.replace(/[\s.]/g, '').toLowerCase();
+            return clock;
+          } catch (e) {
+            return now.getHours() + ':' + String(now.getMinutes()).padStart(2, '0');
+          }
         }
 
-        // Minutes already gone, time left until local midnight, and the
-        // percentage of that midnight-to-midnight span still ahead.
+        // Minutes already gone, and the percentage of the midnight-to-midnight
+        // span still ahead. The clock is the current local time.
         function read(now) {
           var b = bounds(now);
           var total = b.total;
@@ -113,22 +136,19 @@ const ROWS = MINUTES / COLUMNS;
             if (gone < 0) gone = 0;
           }
           var leftMs = Math.max(0, b.end.getTime() - now.getTime());
-          var leftMin = Math.ceil(leftMs / 60000);
-          var hh = Math.floor(leftMin / 60);
-          var mm = leftMin % 60;
           var pct = total > 0 ? Math.round((leftMs / total) * 100) : 0;
-          var hours = Math.floor(leftMin / 60);
-          var mins = leftMin % 60;
-          var say = '';
-          if (hours > 0 && mins > 0) say = plural(hours, 'hour') + ' ' + plural(mins, 'minute');
-          else if (hours > 0) say = plural(hours, 'hour');
-          else say = plural(mins, 'minute');
-          say += ' left. ' + pct + ' percent of the day remaining.';
+          var clockText = formatClock(now);
+          var spokenClock = '';
+          try {
+            spokenClock = now.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+          } catch (e) {
+            spokenClock = clockText;
+          }
           return {
             gone: gone,
-            clock: String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0'),
-            pct: pct + '%',
-            spoken: say,
+            clock: clockText,
+            pct: pct + '% left',
+            spoken: spokenClock + '. ' + pct + ' percent of the day left.',
           };
         }
 
