@@ -1,0 +1,330 @@
+---
+import type { CollectionEntry } from 'astro:content';
+import ExperienceFrame from '../layouts/ExperienceFrame.astro';
+
+/**
+ * "How we spend our days is, of course, how we spend our lives." — Annie Dillard
+ *
+ * The day is a field of 1,440 squares, one per minute, in a fixed 40×36 grid
+ * (every two hours lands on a row, and noon is the horizon). It scales to the
+ * viewport but does not reflow, so portrait and landscape keep the same
+ * composition. Light squares are minutes already gone; dark squares are the
+ * minutes left. At each local minute a dark square turns light — no reload,
+ * no sound. The corner counter is the time until local midnight and the
+ * share of the day still left.
+ *
+ * A DST day is shorter or longer than 24 hours. The counter is the real time
+ * until the next local midnight. The field still holds 1,440 squares, each an
+ * equal share of that midnight-to-midnight span, so it runs from all dark at
+ * midnight to all light at the next one.
+ *
+ * Legibility floor (ADR 0015): the quote is server-rendered text, clipped off
+ * screen the way the listening page does it. The only sentence on the wall is
+ * the question. Motion is the one colour change, and it lives only in the
+ * no-preference block — under prefers-reduced-motion a square simply is light.
+ */
+
+interface Props {
+  quote: CollectionEntry<'quotes'>;
+}
+
+const { quote } = Astro.props;
+const { attribution } = quote.data;
+const body = (quote.body ?? '').replace(/\s+/g, ' ').trim();
+
+const MINUTES = 1440;
+const COLUMNS = 40;
+const ROWS = MINUTES / COLUMNS;
+---
+
+<ExperienceFrame quote={quote} backdrop="#141311">
+  <main
+    class="stage"
+    data-day
+    data-minutes={MINUTES}
+    data-columns={COLUMNS}
+    data-rows={ROWS}
+  >
+    <p class="counter">
+      <span class="counter-spoken" data-spoken></span>
+      <span data-clock aria-hidden="true">––:––</span>
+      <span class="counter-sep" aria-hidden="true">·</span>
+      <span data-pct aria-hidden="true">––%</span>
+    </p>
+
+    <div class="composition">
+      <div class="field" data-field aria-hidden="true">
+        {Array.from({ length: MINUTES }, () => <span class="pixel"></span>)}
+      </div>
+      <p class="line">The day is fading. What will you do?</p>
+    </div>
+
+    <blockquote class="sr-quote">
+      <p>{body}</p>
+      {
+        attribution && (
+          <footer>
+            — <cite>{attribution}</cite>
+          </footer>
+        )
+      }
+    </blockquote>
+
+    <script is:inline>
+      (function () {
+        var stage = document.currentScript && document.currentScript.parentElement;
+        if (!stage || !stage.hasAttribute('data-day')) {
+          stage = document.querySelector('[data-day]');
+        }
+        if (!stage) return;
+
+        var field = stage.querySelector('[data-field]');
+        var clock = stage.querySelector('[data-clock]');
+        var pctEl = stage.querySelector('[data-pct]');
+        var spoken = stage.querySelector('[data-spoken]');
+        if (!field || !clock || !pctEl || !spoken) return;
+
+        var MINUTES = Number(stage.getAttribute('data-minutes')) || 1440;
+        var pixels = field.children;
+        var timer = 0;
+
+        function bounds(now) {
+          var start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+          var end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0, 0);
+          return { start: start, end: end, total: end.getTime() - start.getTime() };
+        }
+
+        function plural(n, word) {
+          return n + ' ' + word + (n === 1 ? '' : 's');
+        }
+
+        // Minutes already gone, time left until local midnight, and the
+        // percentage of that midnight-to-midnight span still ahead.
+        function read(now) {
+          var b = bounds(now);
+          var total = b.total;
+          var elapsed = Math.min(Math.max(now.getTime() - b.start.getTime(), 0), total);
+          var gone = 0;
+          if (total > 0) {
+            // The epsilon keeps a value that lands on a minute from flooring
+            // a hair short. It is far smaller than the gap to the next minute.
+            gone = Math.floor((elapsed / total) * MINUTES + 1e-6);
+            if (gone > MINUTES) gone = MINUTES;
+            if (gone < 0) gone = 0;
+          }
+          var leftMs = Math.max(0, b.end.getTime() - now.getTime());
+          var leftMin = Math.ceil(leftMs / 60000);
+          var hh = Math.floor(leftMin / 60);
+          var mm = leftMin % 60;
+          var pct = total > 0 ? Math.round((leftMs / total) * 100) : 0;
+          var hours = Math.floor(leftMin / 60);
+          var mins = leftMin % 60;
+          var say = '';
+          if (hours > 0 && mins > 0) say = plural(hours, 'hour') + ' ' + plural(mins, 'minute');
+          else if (hours > 0) say = plural(hours, 'hour');
+          else say = plural(mins, 'minute');
+          say += ' left. ' + pct + ' percent of the day remaining.';
+          return {
+            gone: gone,
+            clock: String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0'),
+            pct: pct + '%',
+            spoken: say,
+          };
+        }
+
+        function paint() {
+          var s = read(new Date());
+          var prev = field.hasAttribute('data-gone') ? Number(field.getAttribute('data-gone')) : -1;
+          if (prev < 0 || s.gone < prev) {
+            for (var i = 0; i < pixels.length; i++) {
+              pixels[i].classList.toggle('is-spent', i < s.gone);
+            }
+          } else if (s.gone > prev) {
+            for (var j = prev; j < s.gone && j < pixels.length; j++) {
+              pixels[j].classList.add('is-spent');
+            }
+          }
+          field.setAttribute('data-gone', String(s.gone));
+          if (clock.textContent !== s.clock) clock.textContent = s.clock;
+          if (pctEl.textContent !== s.pct) pctEl.textContent = s.pct;
+          if (spoken.textContent !== s.spoken) spoken.textContent = s.spoken;
+        }
+
+        function msUntilMinute(now) {
+          return 60000 - (now.getSeconds() * 1000 + now.getMilliseconds()) + 40;
+        }
+
+        function msUntilPixel(now) {
+          var b = bounds(now);
+          if (b.total <= 0) return 60000;
+          var elapsed = now.getTime() - b.start.getTime();
+          var exact = (elapsed / b.total) * MINUTES;
+          var next = Math.floor(exact) + 1;
+          if (next > MINUTES) return b.end.getTime() - now.getTime() + 40;
+          var at = b.start.getTime() + (next / MINUTES) * b.total;
+          return at - now.getTime() + 40;
+        }
+
+        function schedule() {
+          var now = new Date();
+          var wait = Math.min(msUntilMinute(now), msUntilPixel(now));
+          if (wait < 80) wait = Math.min(msUntilMinute(now), msUntilPixel(new Date(now.getTime() + 80)));
+          timer = window.setTimeout(tick, Math.max(200, wait));
+        }
+
+        function tick() {
+          paint();
+          schedule();
+        }
+
+        // Before the first paint: the squares must already show this minute,
+        // not fade in from an all-dark field.
+        paint();
+        // The colour change is for a square turning as a minute passes, not
+        // for the squares that were already gone when the page opened.
+        window.requestAnimationFrame(function () {
+          window.requestAnimationFrame(function () {
+            stage.classList.add('is-ready');
+          });
+        });
+        schedule();
+
+        document.addEventListener('visibilitychange', function () {
+          if (document.visibilityState !== 'visible') return;
+          window.clearTimeout(timer);
+          paint();
+          schedule();
+        });
+      })();
+    </script>
+  </main>
+</ExperienceFrame>
+
+<style>
+  .stage {
+    /* Fill the frame's content box. Body padding is the safe-area inset, and
+       the frame's box-sizing is border-box, so this is exactly the viewport. */
+    height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    display: grid;
+    place-items: center;
+    box-sizing: border-box;
+    overflow: hidden;
+    background: #141311;
+    color: #ede4dd;
+    /* The counter and Back are fixed corner labels. This padding is their
+       full box (padding + type), so the field never sits underneath them. */
+    padding:
+      calc(2 * clamp(1.1rem, 3vw, 1.8rem) + 0.35rem)
+      clamp(0.65rem, 1.8vw, 1.15rem)
+      calc(2 * clamp(1.1rem, 3vw, 1.8rem) + 0.45rem);
+  }
+
+  /* The field and its caption are one object, centred. Same arrangement in
+     portrait and landscape — only the scale changes. */
+  .composition {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    container-type: size;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: clamp(0.85rem, 2.2vh, 1.35rem);
+  }
+
+  /* Same type, size, colour, and corner inset as Silence on the listening
+     page — the other corner from Back. */
+  .counter {
+    position: fixed;
+    z-index: 100;
+    top: 0;
+    right: 0;
+    margin: 0;
+    padding: clamp(1.1rem, 3vw, 1.8rem) var(--pad-x);
+    font-family: var(--font-display, system-ui, sans-serif);
+    font-weight: 500;
+    font-size: 0.95rem;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.01em;
+    line-height: 1;
+    color: rgba(243, 236, 228, 0.55);
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .counter-sep {
+    padding-inline: 0.45em;
+  }
+  .counter-spoken {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* 40 × 36 = 1,440. Fixed shape: the field scales, it does not reflow.
+     Leave room for the caption. A 1px gap shifts a cell by a fraction of a
+     pixel — the squares stay square. */
+  .field {
+    width: min(100cqw, calc((100cqh - 3.2rem) * 40 / 36));
+    max-height: calc(100cqh - 3.2rem);
+    aspect-ratio: 40 / 36;
+    display: grid;
+    grid-template-columns: repeat(40, minmax(0, 1fr));
+    grid-template-rows: repeat(36, minmax(0, 1fr));
+    gap: 1px;
+    background: #141311;
+  }
+
+  .pixel {
+    display: block;
+    min-width: 0;
+    min-height: 0;
+    background: #2e2924;
+  }
+  .pixel.is-spent {
+    background: #e7e0d4;
+  }
+
+  .line {
+    flex: none;
+    margin: 0;
+    max-width: 40rem;
+    padding-inline: 0.25rem;
+    text-align: center;
+    font-family: var(--font-serif, Georgia, serif);
+    font-weight: 450;
+    font-size: clamp(0.98rem, 2.4vw, 1.2rem);
+    letter-spacing: -0.011em;
+    line-height: 1.35;
+    color: rgba(237, 228, 221, 0.82);
+    text-wrap: balance;
+  }
+
+  .sr-quote {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    margin: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    /* Only after the first paint, so today's minutes don't fade in on load.
+       A square that the minute has just spent eases from dark to light. */
+    .stage.is-ready .pixel {
+      transition: background-color 1.4s ease;
+    }
+  }
+
+  @supports not (width: 1cqw) {
+    .field {
+      width: min(100%, calc((100dvh - 12rem) * 40 / 36));
+      max-height: calc(100dvh - 12rem);
+    }
+  }
+</style>
