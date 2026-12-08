@@ -5,8 +5,8 @@ Status: Active. Written 2026-05-28. Updated 2026-07-05 — mood presets removed,
 This document defines the visual language across the site. It has three layers:
 
 1. **Shared primitives** — wordmark, footer, search, tags, motion language.
-2. **Section aesthetics** — Look (image-led) and Read (type-led) have distinct visual identities.
-3. **Bespoke experiences** (Read only) — each quote worth a page gets its own hand-designed one-off inside a minimal shared frame ([ADR 0015](adr/0015-bespoke-quote-experiences.md)).
+2. **Section aesthetics** — Look (image-led) and Play (type-led) have distinct visual identities.
+3. **Bespoke experiences** (Play only) — each quote worth a page gets its own hand-designed one-off inside a minimal shared frame ([ADR 0015](adr/0015-bespoke-quote-experiences.md)).
 
 ## Shared primitives
 
@@ -14,7 +14,7 @@ This document defines the visual language across the site. It has three layers:
 *John & Mario*. Consistent typeface, weight, and placement on every page including the portal. The wordmark is the door frame that proves the visitor is still in the same house regardless of which mode they're in.
 
 ### Header navigation
-**Look · Read · About**. Plain text links. Active state subtle. Position: top of every page except the portal, where the wordmark alone suffices.
+**Look · Play · About**. Plain text links. Active state subtle. Position: top of every page except the portal, where the wordmark alone suffices.
 
 ### Footer
 Light. Attribution to the curatorial project, links to RSS feeds (one per mode), search link.
@@ -33,30 +33,30 @@ That is the entire shared catalogue. Restraint is the brief.
 
 ## Section aesthetics
 
-| Element | Look | Read |
+| Element | Look | Play |
 |---|---|---|
 | Type system | Sans-led (existing) | Sans-led chrome; each experience picks its own |
 | Background | Pure white (#FFFFFF) | Site tokens on the index; each experience owns its page |
 | Header behaviour | Sticky/minimal | Fades on scroll; none inside an experience |
 | Animation | None — content speaks | Subtle — motion catalogue above |
-| Grid | Single-column reverse-chron | Card grid on /read; full-bleed bespoke pages |
+| Grid | Single-column reverse-chron | Card grid on /play; full-bleed bespoke pages |
 
-Cost: ~2x CSS for the Read section. Worth it. The visitor should feel they have stepped into a different room.
+Cost: ~2x CSS for the Play section. Worth it. The visitor should feel they have stepped into a different room.
 
-## Bespoke experiences (Read only)
+## Bespoke experiences (Play only)
 
-The preset system is gone ([ADR 0005](adr/0005-mood-preset-system.md), superseded). Each quote worth a page gets `src/experiences/<slug>.astro` — a one-off typographic/interactive page that embodies that quote ([ADR 0015](adr/0015-bespoke-quote-experiences.md)). Quotes without one are read in place on `/read`.
+The preset system is gone ([ADR 0005](adr/0005-mood-preset-system.md), superseded). Each quote worth a page gets `src/experiences/<slug>.astro` — a one-off typographic/interactive page that embodies that quote ([ADR 0015](adr/0015-bespoke-quote-experiences.md)). Quotes without one are read in place on `/play`.
 
 What every experience shares (`ExperienceFrame`, the gallery wall):
 
 - **Head + fonts** via `BaseHead`; full-bleed `100dvh` body, safe-area insets, no Header, no container.
-- **One back link** to `/read` — the sole inherited chrome (difference-blended so it survives any palette).
+- **One back link** to `/play` — the sole inherited chrome (difference-blended so it survives any palette).
 - **Legibility floor**: the quote is always real, selectable, semantic text (`<blockquote>` + `<cite>`/`<footer>`).
 - **Reduced-motion floor**: motion only inside `prefers-reduced-motion: no-preference`; resting styles are the still.
 
 Everything else — palette, type, layout, motion, libraries — belongs to the page. Libraries are vendored version-pinned under `src/lib/vendor/` (no CDNs, no `latest`).
 
-On the `/read` index, a quote with an experience becomes a whole-card link with a hairline ↗ badge; the rest are plain, unlinked cards.
+On the `/play` index, a quote with an experience becomes a whole-card link with a hairline ↗ badge; the rest are plain, unlinked cards.
 
 ## Variable fonts strategy
 

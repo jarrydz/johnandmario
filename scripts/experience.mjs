@@ -137,5 +137,5 @@ fs.writeFileSync(outPath, template);
 
 console.log(`\n✓ Stamped src/experiences/${slug}.astro`);
 console.log(`  quote  "${body.slice(0, 70)}${body.length > 70 ? '…' : ''}"`);
-console.log(`  view   npm run dev → /johnandmario/read/${slug}`);
+console.log(`  view   npm run dev → /johnandmario/play/${slug}`);
 console.log(`  next   open the file and make the art — the TODOs mark the blanks\n`);

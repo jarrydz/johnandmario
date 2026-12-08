@@ -118,7 +118,7 @@ Free to add. Don't prune aggressively in year one. Tag vocabularies need to grow
 
 ## Relational queries (Phase 3)
 
-At the bottom of every `/read/[slug]` page, surface:
+At the bottom of every `/play/[slug]` page, surface:
 
 1. **More by [Author]** — `quotes.where(attribution == current.attribution)`
 2. **More from [Source]** — `quotes.where(source == current.source)`
@@ -127,20 +127,20 @@ At the bottom of every `/read/[slug]` page, surface:
 
 Sorted by date desc. Limit 6 per section. Hide a section if empty.
 
-Reverse: on every `/look/[slug]`, surface "Related from Read" using the same tag-intersection logic.
+Reverse: on every `/look/[slug]`, surface "Related from Play" using the same tag-intersection logic.
 
 ## Search
 
 Pagefind indexes both collections. Search results show mixed posts and quotes. Each result links to its mode-appropriate template.
 
-Out of scope for Phase 1: search filtering by collection. Phase 2 adds a "Look only / Read only / All" filter on `/search`.
+Out of scope for Phase 1: search filtering by collection. Phase 2 adds a "Look only / Play only / All" filter on `/search`.
 
 ## RSS
 
 | Feed | Path | Content |
 |---|---|---|
 | Photos | `/rss.xml` | `posts` only (existing) |
-| Quotes | `/read/rss.xml` | `quotes` only (new — Phase 2) |
+| Quotes | `/play/rss.xml` | `quotes` only (new — Phase 2) |
 | Everything | `/all/rss.xml` | Merged feed (Phase 4) |
 
 Three feeds, three audiences. Some subscribers want photos only. Some want quotes only. Some want everything.
@@ -153,6 +153,6 @@ If old Tumblr-era text posts (originally `post_type: 'quote'` in `posts`) need m
 
 ## Open questions
 
-- Should `attribution` accept structured author data (slug + display name) for clean `/read/author/[slug]` pages? Probably yes — convert in Phase 3.
+- Should `attribution` accept structured author data (slug + display name) for clean `/play/author/[slug]` pages? Probably yes — convert in Phase 3.
 - Should `source` be a structured object (`{ title, type: 'book'|'film'|'interview', isbn? }`)? Probably yes — convert in Phase 3. Phase 1 keeps it as a string for speed.
 - How to handle translation? If a quote is translated, where does the translator credit live? Defer to Phase 3.

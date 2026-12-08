@@ -6,12 +6,17 @@ import ExperienceFrame from '../layouts/ExperienceFrame.astro';
  * "The most basic and powerful way to connect to another person is to listen.
  * Just listen." — Rachel Naomi Remen
  *
- * The quote lives on /read, and that card is the door. This page is the
+ * The quote lives on /play, and that card is the door. This page is the
  * speaker, with "Just listen" set up the top-left edge. A beat, synthesised
  * here (no file, no stream), keeps perfect time;
- * the cone and a ring answer it. Browsers may refuse sound until a gesture,
- * so the beat is attempted on load and, if blocked, the first tap anywhere
- * starts it. Silence is a word in the corner, the same size as Back.
+ * the cone and a ring answer it.
+ *
+ * The beat is meant to be on when the page opens. A tap on the Play card
+ * unlocks an AudioContext and the swap into this page keeps that context, so
+ * the beat is already running. A direct visit or reload tries immediately;
+ * if the browser blocks that, the corner still says Silence (on, not muted)
+ * and the first tap anywhere starts it. Silence is a word in the corner,
+ * the same size as Back.
  *
  * Legibility floor (ADR 0015): the quote is server-rendered text, clipped
  * off screen the way the cabinet experience does it — selectable and read
@@ -29,7 +34,7 @@ const { attribution } = quote.data;
 const body = (quote.body ?? '').replace(/\s+/g, ' ').trim();
 ---
 
-<ExperienceFrame quote={quote} backdrop="#141311">
+<ExperienceFrame quote={quote} backdrop="#141311" transitions>
   <main class="stage" data-listen>
     <p class="spine">Just listen</p>
     <blockquote class="sr-quote">
@@ -75,7 +80,7 @@ const body = (quote.body ?? '').replace(/\s+/g, ' ').trim();
       </svg>
     </button>
 
-    <button type="button" class="silence needs-js" data-silence aria-pressed="false">Listen</button>
+    <button type="button" class="silence needs-js" data-silence aria-pressed="true">Silence</button>
     <noscript><style>.needs-js { display: none !important; }</style></noscript>
   </main>
 
@@ -106,6 +111,7 @@ const body = (quote.body ?? '').replace(/\s+/g, ' ').trim();
       let timer = 0;
       let raf = 0;
       let playing = false;
+      let starting = false;
 
       interface Voice {
         until: number;
@@ -118,11 +124,32 @@ const body = (quote.body ?? '').replace(/\s+/g, ' ').trim();
         return window.AudioContext ?? w.webkitAudioContext ?? null;
       }
 
+      function hold() {
+        const w = window as Window & {
+          __jmListen?: { ctx: AudioContext; stop?: () => void };
+        };
+        if (!ctx) return;
+        if (!w.__jmListen) w.__jmListen = { ctx };
+        else w.__jmListen.ctx = ctx;
+        w.__jmListen.stop = hush;
+      }
+
       function ensure() {
-        if (ctx) return;
-        const Ctor = audioCtor();
-        if (!Ctor) throw new Error('no audio');
-        ctx = new Ctor();
+        if (ctx && bus && master) return;
+        const w = window as Window & {
+          __jmListen?: { ctx: AudioContext; stop?: () => void };
+        };
+        if (!ctx) {
+          const held = w.__jmListen?.ctx;
+          if (held && held.state !== 'closed') ctx = held;
+          else {
+            const Ctor = audioCtor();
+            if (!Ctor) throw new Error('no audio');
+            ctx = new Ctor();
+          }
+        }
+        hold();
+        if (bus && master) return;
         bus = ctx.createGain();
         const lowpass = ctx.createBiquadFilter();
         lowpass.type = 'lowpass';
@@ -259,32 +286,42 @@ const body = (quote.body ?? '').replace(/\s+/g, ' ').trim();
         }
       }
 
-      function arm() {
-        if (playing) return;
-        ensure();
-        if (!ctx || !master) return;
-        void ctx.resume();
-        const t = ctx.currentTime;
-        master.gain.cancelScheduledValues(t);
-        master.gain.setValueAtTime(Math.max(master.gain.value, 0.0001), t);
-        master.gain.exponentialRampToValueAtTime(0.95, t + 0.04);
-        anchor = t + 0.05;
-        nextBeat = anchor;
-        playing = true;
-        stage.classList.remove('is-waiting');
-        markPlaying(true);
-        pump();
-        if (timer) window.clearInterval(timer);
-        timer = window.setInterval(pump, 50);
-        if (raf) cancelAnimationFrame(raf);
-        if (!reduce) raf = requestAnimationFrame(paint);
-        else speaker.style.removeProperty('--p');
-        silence.textContent = 'Silence';
-        silence.setAttribute('aria-pressed', 'true');
+      async function arm() {
+        if (playing || starting) return;
+        starting = true;
+        try {
+          ensure();
+          if (!ctx || !master) throw new Error('no audio');
+          // resume() is invoked in this turn, which is either the card tap
+          // (context already running) or the first tap on this page.
+          await ctx.resume();
+          if (playing || !ctx || ctx.state !== 'running') throw new Error('suspended');
+          const t = ctx.currentTime;
+          master.gain.cancelScheduledValues(t);
+          master.gain.setValueAtTime(Math.max(master.gain.value, 0.0001), t);
+          master.gain.exponentialRampToValueAtTime(0.95, t + 0.04);
+          anchor = t + 0.05;
+          nextBeat = anchor;
+          playing = true;
+          stage.classList.remove('is-waiting');
+          markPlaying(true);
+          pump();
+          if (timer) window.clearInterval(timer);
+          timer = window.setInterval(pump, 50);
+          if (raf) cancelAnimationFrame(raf);
+          if (!reduce) raf = requestAnimationFrame(paint);
+          else speaker.style.removeProperty('--p');
+          silence.textContent = 'Silence';
+          silence.setAttribute('aria-pressed', 'true');
+        } catch {
+          starting = false;
+          stage.classList.add('is-waiting');
+        }
       }
 
       function hush() {
         playing = false;
+        starting = false;
         if (timer) window.clearInterval(timer);
         timer = 0;
         if (raf) cancelAnimationFrame(raf);
@@ -336,26 +373,45 @@ const body = (quote.body ?? '').replace(/\s+/g, ' ').trim();
         }
       });
 
-      // Try once, without a gesture. If the context is still suspended on
-      // the next frame, the browser blocked it and the page waits.
-      try {
-        ensure();
-        void ctx?.resume();
+      // Leaving this page (soft navigation) must stop the beat. Back is a
+      // full load, which drops the context on its own; this covers the rest.
+      const hook = window as Window & { __jmListenHook?: boolean };
+      if (!hook.__jmListenHook) {
+        hook.__jmListenHook = true;
+        document.addEventListener('astro:before-preparation', (event) => {
+          const to = (event as Event & { to?: URL }).to;
+          if (to && to.pathname.includes('rachel-naomi-remen-just-listen')) return;
+          (window as Window & { __jmListen?: { stop?: () => void } }).__jmListen?.stop?.();
+        });
+      }
+
+      // The corner already says Silence: the beat is meant to be on. A direct
+      // visit may still be blocked; the label stays, and the first tap starts it.
+      function boot() {
+        try {
+          ensure();
+        } catch {
+          stage.classList.add('is-waiting');
+          return;
+        }
+        if (!ctx) return;
+        if (ctx.state === 'running') {
+          void arm();
+          return;
+        }
+        ctx.resume().catch(() => {
+          /* refused — the timeout below leaves the page waiting for a tap */
+        });
         window.setTimeout(() => {
           if (playing || !ctx) return;
           if (ctx.state === 'running') {
-            try {
-              arm();
-            } catch {
-              stage.classList.add('is-waiting');
-            }
+            void arm();
           } else {
             stage.classList.add('is-waiting');
           }
-        }, 60);
-      } catch {
-        stage.classList.add('is-waiting');
+        }, 80);
       }
+      boot();
     }
   </script>
 </ExperienceFrame>
@@ -389,6 +445,12 @@ const body = (quote.body ?? '').replace(/\s+/g, ' ').trim();
     transform: rotate(180deg);
     pointer-events: none;
     white-space: nowrap;
+  }
+
+  /* The Play → speaker swap should not fade the rest of the site in. */
+  :global(::view-transition-old(root)),
+  :global(::view-transition-new(root)) {
+    animation: none;
   }
 
   .sr-quote {

@@ -4,10 +4,10 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 import { withBase, quoteSlug } from '../../utils';
 
 /**
- * /read/lab — dev workbench for bespoke experiences (ADR 0015).
+ * /play/lab — dev workbench for bespoke experiences (ADR 0015).
  *
  * Lists every quote and flags which have a bespoke page in src/experiences/
- * versus which are read in place on the /read index (no page of their own).
+ * versus which are read in place on the /play index (no page of their own).
  * Functional, not designed.
  */
 
@@ -30,7 +30,7 @@ const built = quotes.filter((q) => experienceSlugs.has(quoteSlug(q.id))).length;
     <h1>Lab</h1>
     <p class="lab-summary">
       {built} of {quotes.length} quotes have a bespoke experience; the rest are read in place on
-      /read. Scaffold the next one with <code>npm run experience &lt;slug&gt;</code>.
+      /play. Scaffold the next one with <code>npm run experience &lt;slug&gt;</code>.
     </p>
     <table>
       <thead>
@@ -47,7 +47,7 @@ const built = quotes.filter((q) => experienceSlugs.has(quoteSlug(q.id))).length;
             return (
               <tr>
                 <td>
-                  {bespoke ? <a href={withBase(`/read/${slug}`)}>{slug}</a> : slug}
+                  {bespoke ? <a href={withBase(`/play/${slug}`)}>{slug}</a> : slug}
                   {quote.data.attribution && <span class="lab-by"> — {quote.data.attribution}</span>}
                 </td>
                 <td>

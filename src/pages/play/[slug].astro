@@ -3,9 +3,9 @@ import { getCollection } from 'astro:content';
 import type { GetStaticPaths } from 'astro';
 import { quoteSlug } from '../../utils';
 
-// Bespoke experiences only (ADR 0015): a /read/[slug] page exists solely for
+// Bespoke experiences only (ADR 0015): a /play/[slug] page exists solely for
 // quotes with a matching src/experiences/<slug>.astro. Quotes without one are
-// read in place on the /read index — no fallback page.
+// read in place on the /play index — no fallback page.
 //
 // The glob appears twice because Astro hoists getStaticPaths out of the
 // component scope — it cannot close over frontmatter consts.

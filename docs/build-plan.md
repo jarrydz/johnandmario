@@ -6,7 +6,7 @@ This document sequences the build of the multi-modal architecture. Each phase sh
 
 ## Phase 1 — Foundations
 
-**Goal**: ship the portal, the new Read mode with three starter presets *(shipped, presets since removed — ADR 0015)*, and the rename of the current homepage to `/look`.
+**Goal**: ship the portal, the new Play mode with three starter presets *(shipped, presets since removed — ADR 0015)*, and the rename of the current homepage to `/look`.
 
 **Scope**:
 
@@ -26,23 +26,23 @@ This document sequences the build of the multi-modal architecture. Each phase sh
 
 3. **Portal page** (`src/pages/index.astro`)
    - Replace current photo feed.
-   - Large display type for **Look** and **Read** as doorways.
+   - Large display type for **Look** and **Play** as doorways.
    - Wordmark small at top, footer light.
    - No feed.
    - Defer the hover preview to Phase 2 — Phase 1 ships static portal.
 
-4. **Read — grid view** (`src/pages/read/index.astro`)
+4. **Play — grid view** (`src/pages/play/index.astro`)
    - Reverse-chronological grid of quote cards.
    - Each card shows the quote (truncated if long) and attribution.
    - No filtering yet — Phase 2 adds tag/author filters.
 
-5. **Read — immersive view** (`src/pages/read/[slug].astro`) *(done; preset rendering since removed — /read/[slug] now exists only for quotes with a bespoke experience, ADR 0015)*
+5. **Play — immersive view** (`src/pages/play/[slug].astro`) *(done; preset rendering since removed — /play/[slug] now exists only for quotes with a bespoke experience, ADR 0015)*
    - Full-viewport, one quote per page.
 
 6. **Components**
    - New: `QuoteCard.astro` (grid view). *(QuoteLayout and the preset components were built, then removed by ADR 0015.)*
    - Existing `PostCard.astro` and `PostLayout.astro` unchanged.
-   - `Header.astro` updated: nav becomes **Look · Read · About**.
+   - `Header.astro` updated: nav becomes **Look · Play · About**.
 
 7. **Typography setup**
    - Add variable fonts per [design-system.md](design-system.md): Inter, Source Serif 4, Monaspace. Self-hosted woff2 in `public/fonts/`.
@@ -50,7 +50,7 @@ This document sequences the build of the multi-modal architecture. Each phase sh
 9. **Documentation**
    - This doc, [architecture.md](architecture.md), [design-system.md](design-system.md), [content-model.md](content-model.md), and [authoring.md](authoring.md) live in `docs/` (git-ignored working area). The ADRs are symlinked into the Obsidian vault at `docs/adr/` (canonical store).
 
-**Ship criterion**: Portal works, /look works, /read shows seeded quotes, nav links go to the right places, no broken existing URLs. *(Met.)*
+**Ship criterion**: Portal works, /look works, /play shows seeded quotes, nav links go to the right places, no broken existing URLs. *(Met.)*
 
 **Estimated effort**: One focused weekend in Claude Code.
 
@@ -63,20 +63,20 @@ This document sequences the build of the multi-modal architecture. Each phase sh
 1. **Bespoke experiences, one at a time** ([ADR 0015](adr/0015-bespoke-quote-experiences.md))
    - `npm run experience <slug>` scaffolds; each page is its own focused design exercise. Ship one per session.
 
-2. **Tag and author filters on `/read`**
-   - URL params: `/read?tag=solitude`, `/read?tag=solitude&author=rohn`.
+2. **Tag and author filters on `/play`**
+   - URL params: `/play?tag=solitude`, `/play?tag=solitude&author=rohn`.
    - Filter UI: minimal type-led toggles, not chrome-heavy.
 
 3. **Portal hover previews**
    - Soft image bleed behind **Look**.
-   - Fragment of a randomised quote behind **Read**.
+   - Fragment of a randomised quote behind **Play**.
    - Refreshes on page load.
 
-4. **Quote-only RSS** at `/read/rss.xml`.
+4. **Quote-only RSS** at `/play/rss.xml`.
 
 5. **Pagefind index** extended to cover the `quotes` collection.
 
-**Ship criterion**: A steady cadence of bespoke experiences shipping, portal previews work, Read has its own RSS.
+**Ship criterion**: A steady cadence of bespoke experiences shipping, portal previews work, Play has its own RSS.
 
 ## Phase 3 — Relational
 
@@ -84,20 +84,20 @@ This document sequences the build of the multi-modal architecture. Each phase sh
 
 **Scope**:
 
-1. **Related quotes** module at bottom of `/read/[slug]`
+1. **Related quotes** module at bottom of `/play/[slug]`
    - More by Author
    - More from Source
    - Related (tag intersection ≥ 2)
 
-2. **Look bridge** at bottom of `/read/[slug]`
+2. **Look bridge** at bottom of `/play/[slug]`
    - Photos from `/look` sharing tags with the current quote.
 
 3. **Reverse bridge** at bottom of `/look/[slug]`
-   - Related quotes from `/read` sharing tags with the current photo.
+   - Related quotes from `/play` sharing tags with the current photo.
 
 4. **Source and author pages**
-   - `/read/source/[slug]` — all quotes from one source.
-   - `/read/author/[slug]` — all quotes by one author.
+   - `/play/source/[slug]` — all quotes from one source.
+   - `/play/author/[slug]` — all quotes by one author.
 
 5. **Tag pages updated** to show both quotes and photos under each tag, optionally grouped.
 
@@ -150,7 +150,7 @@ Phase boundaries are guidance, not contracts. If during Phase 1 you discover tha
 
 What should NOT change without an ADR:
 
-- Section names (Look, Read)
+- Section names (Look, Play)
 - Two-collection content model
 - Portal-as-homepage (no feed on `/`)
 - Curation framing (no engagement loops)

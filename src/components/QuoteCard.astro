@@ -6,9 +6,12 @@ interface Props {
   /** Link to the quote's bespoke experience. Omitted = read in place: plain
       card, no link, no badge (ADR 0015). */
   href?: string;
+  /** Full document load. The listening card omits this so its tap can carry
+      an AudioContext into the speaker page. */
+  reload?: boolean;
 }
 
-const { quote, href } = Astro.props;
+const { quote, href, reload = true } = Astro.props;
 const { attribution, source } = quote.data;
 const body = (quote.body ?? '').replace(/\s+/g, ' ').trim();
 const byline = attribution ?? source ?? '';
@@ -17,7 +20,7 @@ const byline = attribution ?? source ?? '';
 <li class="quote-card">
   {
     href ? (
-      <a class="quote-card-link" href={href}>
+      <a class="quote-card-link" href={href} data-astro-reload={reload ? true : undefined}>
         <blockquote class="quote-card-body">{body}</blockquote>
         {byline && <p class="quote-card-author">{byline}</p>}
         <span class="quote-card-badge" aria-hidden="true">
