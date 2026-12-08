@@ -18,10 +18,10 @@ import ExperienceFrame from '../layouts/ExperienceFrame.astro';
  * and the first tap anywhere starts it. Silence is a word in the corner,
  * the same size as Back.
  *
- * Legibility floor (ADR 0015): the quote is server-rendered text, clipped
- * off screen the way the cabinet experience does it — selectable and read
- * aloud, not drawn in front of the speaker. Under prefers-reduced-motion
- * the speaker holds still. The pulse styles live only in the no-preference
+ * The quote is not a caption on this page. It stays in the document as
+ * visually hidden text, and the stage's accessible name credits it, so a
+ * screen reader still has the line. Under prefers-reduced-motion the
+ * speaker holds still. The pulse styles live only in the no-preference
  * block, and the script never drives them.
  */
 
@@ -34,8 +34,8 @@ const { attribution } = quote.data;
 const body = (quote.body ?? '').replace(/\s+/g, ' ').trim();
 ---
 
-<ExperienceFrame quote={quote} backdrop="#141311" transitions>
-  <main class="stage" data-listen>
+<ExperienceFrame quote={quote} title="Just listen" backdrop="#141311" transitions>
+  <main class="stage" data-listen aria-label={attribution ? `${body} ${attribution}` : body}>
     <p class="spine">Just listen</p>
     <blockquote class="sr-quote">
       <p>{body}</p>
@@ -455,12 +455,21 @@ const body = (quote.body ?? '').replace(/\s+/g, ' ').trim();
 
   .sr-quote {
     position: absolute;
+    top: 0;
+    left: 0;
     width: 1px;
     height: 1px;
+    margin: 0;
+    padding: 0;
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+    border: 0;
+  }
+  .sr-quote p,
+  .sr-quote footer {
     margin: 0;
+    overflow: hidden;
   }
 
   .speaker {
