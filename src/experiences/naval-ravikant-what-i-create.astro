@@ -1,0 +1,1357 @@
+---
+import type { CollectionEntry } from 'astro:content';
+import ExperienceFrame from '../layouts/ExperienceFrame.astro';
+
+/**
+ * "What I create, I remember. What I consume, I forget." — Naval Ravikant
+ *
+ * The page is the screen. Square pixels cover the viewport edge to edge,
+ * about 48 of them on the short side, so a phone and a desk stay equally
+ * chunky and nothing sits in a frame. Off pixels are the page colour.
+ *
+ * Suns, leaves, flowers, snow, icicles, a bird, a butterfly. One or two at
+ * a time. They drift, sway, open, drip, and if you only watch they go out
+ * pixel by pixel. A pixel you draw stays. It is saved on this device, and a
+ * resize keeps it: the saved bitmap is centred on the new grid, scaled by
+ * whole pixels when it fits.
+ *
+ * A link carries that bitmap and its width and height (bit-packed or
+ * run-length encoded, whichever is shorter, then base64url, in the hash).
+ * Opening it draws their picture in the middle of this screen and leaves
+ * yours where it is until you choose Keep.
+ *
+ * The quote is not a caption. It stays in the document as visually hidden
+ * text, and the stage's accessible name credits Naval Ravikant.
+ *
+ * Motion runs only when the viewer has not asked for reduced motion. Under
+ * prefers-reduced-motion the visitors hold still, and a pixel goes out only
+ * now and then.
+ */
+
+interface Props {
+  quote: CollectionEntry<'quotes'>;
+}
+
+const { quote } = Astro.props;
+const { attribution } = quote.data;
+const body = (quote.body ?? '').replace(/\s+/g, ' ').trim();
+---
+
+<ExperienceFrame quote={quote} backdrop="#141311">
+  <main class="stage" data-screen aria-label={attribution ? `${body} ${attribution}` : body}>
+    <blockquote class="sr-quote">
+      <p>{body}</p>
+      {
+        attribution && (
+          <footer>
+            — <cite>{attribution}</cite>
+          </footer>
+        )
+      }
+    </blockquote>
+
+    <canvas
+      class="screen"
+      width="48"
+      height="48"
+      tabindex="0"
+      draggable="false"
+      aria-label="Drawing screen. Arrow keys move. Space draws or erases."
+      data-screen-canvas></canvas>
+
+    <nav class="tools needs-js" aria-label="Tools" data-tools>
+      <button type="button" data-tool="draw" aria-pressed="true" aria-label="Draw">Draw</button>
+      <button type="button" data-tool="erase" aria-pressed="false" aria-label="Erase">Erase</button>
+      <button type="button" data-clear aria-label="Clear drawing">Clear</button>
+    </nav>
+
+    <div class="corner needs-js" data-corner>
+      <button type="button" data-mine hidden aria-label="My drawing">Mine</button>
+      <button type="button" data-keep hidden aria-label="Keep this drawing">Keep</button>
+      <button type="button" data-share aria-label="Share drawing">Share</button>
+    </div>
+
+    <p class="status" data-status aria-live="polite"></p>
+    <noscript><style>.needs-js { display: none !important; }</style></noscript>
+
+    <script is:inline>
+      (function () {
+        var stage = document.currentScript && document.currentScript.parentElement;
+        if (!stage || !stage.hasAttribute('data-screen')) {
+          stage = document.querySelector('[data-screen]');
+        }
+        if (!stage) return;
+
+        var canvas = stage.querySelector('[data-screen-canvas]');
+        var tools = stage.querySelector('[data-tools]');
+        var drawBtn = stage.querySelector('[data-tool="draw"]');
+        var eraseBtn = stage.querySelector('[data-tool="erase"]');
+        var clearBtn = stage.querySelector('[data-clear]');
+        var shareBtn = stage.querySelector('[data-share]');
+        var mineBtn = stage.querySelector('[data-mine]');
+        var keepBtn = stage.querySelector('[data-keep]');
+        var statusEl = stage.querySelector('[data-status]');
+        if (!canvas || !drawBtn || !eraseBtn || !clearBtn || !shareBtn) return;
+
+        var ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.imageSmoothingEnabled = false;
+
+        var W = 0;
+        var H = 0;
+        var N = 0;
+        var cellSize = 8;
+        var KEY = 'jm:naval-ravikant-what-i-create';
+        var ONR = 231, ONG = 224, ONB = 212;
+        var OFFR = 20, OFFG = 19, OFFB = 17;
+
+        var created = new Uint8Array(0);
+        var consumed = new Uint8Array(0);
+        var image = null;
+        var ownDoc = null;
+        var giftDoc = null;
+        var viewCommitted = false;
+        var giftDirty = false;
+        var viewingGift = false;
+
+        var tool = 'draw';
+        var strokeVal = 1;
+        var cursor = { x: 0, y: 0 };
+        var cursorBlink = true;
+        var entities = [];
+        var kindCursor = 0;
+        var seeded = false;
+        var lastCell = null;
+        var activePointer = null;
+        var pendingResize = false;
+        var saveTimer = 0;
+        var clearTimer = 0;
+        var copiedTimer = 0;
+        var resizeTimer = 0;
+        var raf = 0;
+        var lastT = 0;
+        var spawnAcc = 0;
+        var blinkAcc = 0;
+
+        var motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+        var reduce = motion.matches;
+
+        function b64urlEncode(bytes) {
+          var bin = '';
+          for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+          return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+        }
+
+        function b64urlDecode(s) {
+          if (!s || s.length % 4 === 1 || !/^[A-Za-z0-9_-]+$/.test(s)) return null;
+          var pad = (4 - (s.length % 4)) % 4;
+          var b64 = s.replace(/-/g, '+').replace(/_/g, '/') + '===='.slice(0, pad);
+          var bin;
+          try { bin = atob(b64); } catch (e) { return null; }
+          var out = new Uint8Array(bin.length);
+          for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+          return out;
+        }
+
+        function packBits(bits, n) {
+          var out = new Uint8Array((n + 7) >> 3);
+          for (var i = 0; i < n; i++) if (bits[i]) out[i >> 3] |= 128 >> (i & 7);
+          return out;
+        }
+
+        function unpackBits(bytes, n) {
+          if (!bytes || bytes.length !== ((n + 7) >> 3)) return null;
+          var bits = new Uint8Array(n);
+          for (var i = 0; i < n; i++) bits[i] = (bytes[i >> 3] >> (7 - (i & 7))) & 1;
+          return bits;
+        }
+
+        function rleEncode(bits, n) {
+          var runs = [];
+          var i = 0;
+          while (i < n) {
+            var color = bits[i] ? 1 : 0;
+            var len = 1;
+            while (i + len < n && len < 128 && (bits[i + len] ? 1 : 0) === color) len++;
+            runs.push((color << 7) | (len - 1));
+            i += len;
+          }
+          return new Uint8Array(runs);
+        }
+
+        function rleDecode(bytes, n) {
+          var bits = new Uint8Array(n);
+          var i = 0;
+          for (var r = 0; r < bytes.length; r++) {
+            var color = bytes[r] >> 7;
+            var len = (bytes[r] & 127) + 1;
+            for (var k = 0; k < len; k++) {
+              if (i >= n) return null;
+              bits[i++] = color;
+            }
+          }
+          if (i !== n) return null;
+          return bits;
+        }
+
+        function packDoc(bits, w, h) {
+          var n = w * h;
+          var raw = b64urlEncode(packBits(bits, n));
+          var runs = b64urlEncode(rleEncode(bits, n));
+          return 'd' + w + 'x' + h + '.' + (runs.length < raw.length ? 'r' + runs : 'b' + raw);
+        }
+
+        function unpack(payload) {
+          if (!payload || payload.length < 2) return null;
+          var w = 0;
+          var h = 0;
+          var body = '';
+          var m = /^d(\d+)x(\d+)\.([br].+)$/.exec(payload);
+          if (m) {
+            w = +m[1];
+            h = +m[2];
+            body = m[3];
+          } else if (payload.charAt(0) === 'b' || payload.charAt(0) === 'r') {
+            w = 84;
+            h = 48;
+            body = payload;
+          } else return null;
+          if (w < 1 || h < 1 || w > 400 || h > 400) return null;
+          var n = w * h;
+          if (n > 80000) return null;
+          var bytes = b64urlDecode(body.slice(1));
+          if (!bytes) return null;
+          var bits = body.charAt(0) === 'b' ? unpackBits(bytes, n) : rleDecode(bytes, n);
+          if (!bits) return null;
+          return { w: w, h: h, bits: bits };
+        }
+
+        function sameBits(a, b) {
+          if (!a || !b || a.length !== b.length) return false;
+          for (var i = 0; i < a.length; i++) if ((a[i] ? 1 : 0) !== (b[i] ? 1 : 0)) return false;
+          return true;
+        }
+
+        function sameDoc(a, b) {
+          return !!(a && b && a.w === b.w && a.h === b.h && sameBits(a.bits, b.bits));
+        }
+
+        function anyOn(bits) {
+          if (!bits) return false;
+          for (var i = 0; i < bits.length; i++) if (bits[i]) return true;
+          return false;
+        }
+
+        // Centre the source on the destination. Scale up by whole pixels when
+        // the picture fits; otherwise keep 1:1 and crop the overflow.
+        function blit(src, sw, sh, dst, dw, dh) {
+          if (!src || sw < 1 || sh < 1 || dw < 1 || dh < 1) return;
+          if (sw === dw && sh === dh && src.length >= dw * dh) {
+            dst.set(src.subarray(0, dw * dh));
+            return;
+          }
+          var s = Math.floor(Math.min(dw / sw, dh / sh));
+          if (s < 1) s = 1;
+          var ox = (dw - sw * s) / 2 | 0;
+          var oy = (dh - sh * s) / 2 | 0;
+          for (var y = 0; y < sh; y++) {
+            for (var x = 0; x < sw; x++) {
+              if (!src[y * sw + x]) continue;
+              var x0 = ox + x * s;
+              var y0 = oy + y * s;
+              for (var dy = 0; dy < s; dy++) {
+                var yy = y0 + dy;
+                if (yy < 0 || yy >= dh) continue;
+                var row = yy * dw;
+                for (var dx = 0; dx < s; dx++) {
+                  var xx = x0 + dx;
+                  if (xx < 0 || xx >= dw) continue;
+                  dst[row + xx] = 1;
+                }
+              }
+            }
+          }
+        }
+
+        function snapshot() {
+          return { w: W, h: H, bits: new Uint8Array(created) };
+        }
+
+        function say(text) {
+          if (!statusEl) return;
+          statusEl.textContent = '';
+          window.setTimeout(function () { statusEl.textContent = text; }, 30);
+        }
+
+        function updateChrome() {
+          drawBtn.setAttribute('aria-pressed', tool === 'draw' ? 'true' : 'false');
+          eraseBtn.setAttribute('aria-pressed', tool === 'erase' ? 'true' : 'false');
+          if (mineBtn) mineBtn.hidden = !viewingGift;
+          if (keepBtn) keepBtn.hidden = !viewingGift || !anyOn(created);
+        }
+
+        function label() {
+          canvas.setAttribute(
+            'aria-label',
+            'Drawing screen, ' + W + ' by ' + H + ' pixels. Arrow keys move. Space draws or erases.',
+          );
+        }
+
+        function persistOwn() {
+          try {
+            if (!ownDoc || !anyOn(ownDoc.bits)) localStorage.removeItem(KEY);
+            else localStorage.setItem(KEY, packDoc(ownDoc.bits, ownDoc.w, ownDoc.h));
+          } catch (e) {
+            return false;
+          }
+          return true;
+        }
+
+        function commitView() {
+          if (!anyOn(created)) {
+            ownDoc = null;
+            viewCommitted = false;
+          } else {
+            ownDoc = snapshot();
+            viewCommitted = false;
+          }
+          return persistOwn();
+        }
+
+        function scheduleSave() {
+          updateChrome();
+          if (viewingGift) return;
+          window.clearTimeout(saveTimer);
+          saveTimer = window.setTimeout(commitView, 180);
+        }
+
+        function loadOwn() {
+          try {
+            var raw = localStorage.getItem(KEY);
+            if (!raw) return null;
+            var doc = unpack(raw);
+            if (!doc || !anyOn(doc.bits)) return null;
+            return doc;
+          } catch (e) {
+            return null;
+          }
+        }
+
+        function readHash() {
+          var h = location.hash;
+          if (!h || h.length < 3) return null;
+          h = h.slice(1);
+          try { h = decodeURIComponent(h); } catch (e) { return null; }
+          return unpack(h);
+        }
+
+        function project(doc) {
+          created.fill(0);
+          if (doc) blit(doc.bits, doc.w, doc.h, created, W, H);
+        }
+
+        var sawHash = false;
+        function showHash() {
+          var gift = readHash();
+          if (!gift || !anyOn(gift.bits) || sameDoc(gift, ownDoc)) return false;
+          giftDoc = gift;
+          viewingGift = true;
+          giftDirty = false;
+          project(giftDoc);
+          updateChrome();
+          disarmClear();
+          render();
+          return true;
+        }
+
+        function planGrid(vw, vh) {
+          var shortSide = vw < vh ? vw : vh;
+          var cell = Math.floor(shortSide / 48);
+          if (cell < 4) cell = 4;
+          var cols = Math.ceil(vw / cell);
+          var rows = Math.ceil(vh / cell);
+          if (cols < 8) cols = 8;
+          if (rows < 8) rows = 8;
+          if (cols > 240) cols = 240;
+          if (rows > 240) rows = 240;
+          return { cell: cell, cols: cols, rows: rows };
+        }
+
+        function adopt(cells) {
+          var minX = 0, maxX = 0, minY = 0, maxY = 0;
+          for (var i = 0; i < cells.length; i++) {
+            var c = cells[i];
+            if (i === 0 || c.x < minX) minX = c.x;
+            if (i === 0 || c.x > maxX) maxX = c.x;
+            if (i === 0 || c.y < minY) minY = c.y;
+            if (i === 0 || c.y > maxY) maxY = c.y;
+          }
+          var shifted = [];
+          for (var j = 0; j < cells.length; j++) {
+            var src = cells[j];
+            var cell = { x: src.x - minX, y: src.y - minY, on: 1 };
+            if (src.born) cell.born = src.born;
+            if (src.wing) cell.wing = 1;
+            shifted.push(cell);
+          }
+          return { cells: shifted, w: maxX - minX + 1, h: maxY - minY + 1 };
+        }
+
+        function art(rows) {
+          var cells = [];
+          for (var y = 0; y < rows.length; y++) {
+            var row = rows[y];
+            for (var x = 0; x < row.length; x++) {
+              var ch = row.charAt(x);
+              if (ch === '.' || ch === ' ') continue;
+              var cell = { x: x, y: y };
+              if (ch === '+') cell.born = 480;
+              else if (ch === '*') cell.born = 1100;
+              else if (ch === 'w') cell.wing = 1;
+              cells.push(cell);
+            }
+          }
+          return cells;
+        }
+
+        var SUN = art([
+          '......w......',
+          '......#......',
+          '..w...#...w..',
+          '...#.....#...',
+          '....#####....',
+          '...#######...',
+          'w#.#######.#w',
+          '...#######...',
+          '....#####....',
+          '...#.....#...',
+          '..w...#...w..',
+          '......#......',
+          '......w......',
+        ]);
+        var ICICLE = art([
+          '####.####.###',
+          '.##..##...##.',
+          '..#...#....#.',
+          '..#...#....#.',
+          '......#......',
+          '......#......',
+          '......#......',
+          '.......#.....',
+        ]);
+        var LEAF = art([
+          '.....#...',
+          '....##...',
+          '...####..',
+          '..#####..',
+          '...####..',
+          '....##...',
+          '.....#...',
+          '......#..',
+          '.......#.',
+        ]);
+        var LEAF_B = art([
+          '..#...#..',
+          '.#######.',
+          '#########',
+          '.#######.',
+          '..#####..',
+          '...###...',
+          '....#....',
+          '....#....',
+        ]);
+        var FLOWER = art([
+          '...*...*...',
+          '.*...+...*.',
+          '..#######..',
+          '.*#######*.',
+          '..#######..',
+          '.*...+...*.',
+          '...*...*...',
+          '.....#.....',
+          '.....#.....',
+          '.....#.....',
+        ]);
+        var SNOW = art([
+          '....#....',
+          '....#....',
+          '.#..#..#.',
+          '..#.#.#..',
+          '#########',
+          '..#.#.#..',
+          '.#..#..#.',
+          '....#....',
+          '....#....',
+        ]);
+        var SNOW_S = art([
+          '..#..',
+          '.#.#.',
+          '#####',
+          '.#.#.',
+          '..#..',
+        ]);
+        var BIRD = art([
+          '....ww...',
+          '...w##w..',
+          '..w####..',
+          '...###...',
+          '....#.#..',
+        ]);
+        var BUTTERFLY = art([
+          'w...#...w',
+          'w..###..w',
+          '...###...',
+          'w..###..w',
+          'w...#...w',
+          '..#...#..',
+        ]);
+
+        function shown(c, ent) {
+          if (!c.on) return false;
+          if (!reduce && c.born && ent.age < c.born) return false;
+          if (!reduce && c.wing && ent.flap) return false;
+          return true;
+        }
+
+        function living(ent) {
+          for (var i = 0; i < ent.cells.length; i++) if (ent.cells[i].on) return true;
+          return false;
+        }
+
+        function dissolveOne(ent) {
+          var pool = [];
+          for (var i = 0; i < ent.cells.length; i++) if (shown(ent.cells[i], ent)) pool.push(i);
+          if (!pool.length) return;
+          ent.cells[pool[(Math.random() * pool.length) | 0]].on = 0;
+        }
+
+        function make(kind, cells, ox, oy, opt) {
+          var body = adopt(cells);
+          return {
+            kind: kind,
+            cells: body.cells,
+            w: body.w,
+            h: body.h,
+            ox: ox,
+            oy: oy,
+            vx: opt.vx || 0,
+            vy: opt.vy || 0,
+            sway: opt.sway || 0,
+            swayMs: opt.swayMs || 2200,
+            swayY: !!opt.swayY,
+            swayNowX: 0,
+            swayNowY: 0,
+            flapMs: opt.flapMs || 0,
+            flap: 0,
+            dripMs: opt.dripMs || 0,
+            lastDrip: 0,
+            drips: [],
+            age: opt.age || 0,
+            hold: opt.hold,
+            dissolveAcc: 0,
+            phase: 0,
+          };
+        }
+
+        function rand(a, b) {
+          return a + ((Math.random() * (b - a + 1)) | 0);
+        }
+
+        function build(kind, pinned) {
+          var spec = {
+            sun: SUN,
+            icicle: ICICLE,
+            leaf: Math.random() < 0.5 ? LEAF : LEAF_B,
+            flower: FLOWER,
+            snow: Math.random() < 0.45 ? SNOW_S : SNOW,
+            bird: BIRD,
+            butterfly: BUTTERFLY,
+          }[kind];
+          var b = adopt(spec);
+          var ox = 0;
+          var oy = 0;
+          var opt = { hold: reduce ? 2200 : 1600 };
+          if (kind === 'sun') {
+            oy = pinned ? (H * 0.1) | 0 : rand(0, Math.max(0, (H * 0.28) | 0));
+            ox = pinned ? (W * 0.14) | 0 : (Math.random() < 0.5 ? -b.w - 2 : W + 2);
+            opt.vx = reduce ? 0 : (ox < 0 ? 5 : -5);
+            if (pinned && !reduce) opt.vx = 4;
+            if (reduce) ox = Math.max(0, ((W - b.w) / 2) | 0);
+            opt.flapMs = 920;
+            opt.hold = 2600;
+          } else if (kind === 'icicle') {
+            ox = rand(0, Math.max(0, W - b.w));
+            oy = 0;
+            opt.dripMs = reduce ? 0 : 860;
+            opt.hold = 3200;
+          } else if (kind === 'leaf') {
+            ox = pinned ? (W * 0.62) | 0 : rand(0, Math.max(0, W - b.w));
+            oy = pinned ? (H * 0.2) | 0 : -b.h - 1;
+            opt.vx = reduce ? 0 : (Math.random() < 0.5 ? -3 : 3);
+            opt.vy = reduce ? 0 : rand(8, 13);
+            opt.sway = reduce ? 0 : rand(3, 5);
+            opt.swayMs = 1700;
+            opt.hold = 900;
+          } else if (kind === 'flower') {
+            var top = (H * 0.38) | 0;
+            var bottom = H - b.h - 2;
+            if (bottom < top) bottom = top;
+            ox = rand(0, Math.max(0, W - b.w));
+            oy = rand(top, bottom);
+            opt.hold = 1700;
+          } else if (kind === 'snow') {
+            ox = rand(0, Math.max(0, W - b.w));
+            oy = pinned ? (H * 0.16) | 0 : -b.h - rand(0, 6);
+            opt.vy = reduce ? 0 : rand(6, 11);
+            opt.sway = reduce ? 0 : 2;
+            opt.swayMs = 2400;
+            opt.hold = 1200;
+          } else if (kind === 'bird') {
+            var right = Math.random() < 0.5;
+            ox = pinned ? (W * 0.2) | 0 : (right ? -b.w - 2 : W + 2);
+            oy = rand((H * 0.2) | 0, Math.max((H * 0.2) | 0, (H * 0.55) | 0));
+            opt.vx = reduce ? 0 : (ox < W / 2 ? 14 : -14);
+            opt.sway = reduce ? 0 : 1;
+            opt.swayY = true;
+            opt.swayMs = 900;
+            opt.flapMs = 280;
+            opt.hold = 1400;
+          } else {
+            var flyRight = Math.random() < 0.5;
+            ox = pinned ? (W * 0.3) | 0 : (flyRight ? -b.w - 2 : W + 2);
+            oy = rand((H * 0.25) | 0, Math.max((H * 0.25) | 0, (H * 0.6) | 0));
+            opt.vx = reduce ? 0 : (ox < W / 2 ? 7 : -7);
+            opt.sway = reduce ? 0 : 2;
+            opt.swayY = true;
+            opt.swayMs = 1400;
+            opt.flapMs = 360;
+            opt.hold = 1500;
+          }
+          if (reduce) {
+            opt.vx = 0;
+            opt.vy = 0;
+            opt.sway = 0;
+            opt.dripMs = 0;
+            if (ox < 0) ox = 1;
+            if (oy < 0) oy = 1;
+            if (ox > W - b.w) ox = Math.max(0, W - b.w);
+            if (oy > H - b.h) oy = Math.max(0, H - b.h);
+          }
+          return make(kind, spec, ox, oy, opt);
+        }
+
+        var ORDER = ['sun', 'leaf', 'flower', 'snow', 'icicle', 'butterfly', 'bird'];
+
+        function spawnNext() {
+          var kind = ORDER[kindCursor % ORDER.length];
+          kindCursor++;
+          entities.push(build(kind, !!reduce));
+        }
+
+        function seed() {
+          if (seeded || W < 8) return;
+          seeded = true;
+          entities.push(build('sun', true));
+          entities.push(build(reduce ? 'flower' : 'leaf', true));
+          kindCursor = 2;
+        }
+
+        function stamp() {
+          consumed.fill(0);
+          for (var e = 0; e < entities.length; e++) {
+            var ent = entities[e];
+            var ox = Math.round(ent.ox + (reduce ? 0 : ent.swayNowX));
+            var oy = Math.round(ent.oy + (reduce ? 0 : ent.swayNowY));
+            var cells = ent.cells;
+            for (var i = 0; i < cells.length; i++) {
+              var c = cells[i];
+              if (!shown(c, ent)) continue;
+              var x = ox + c.x;
+              var y = oy + c.y;
+              if (x < 0 || y < 0 || x >= W || y >= H) continue;
+              consumed[y * W + x] = 1;
+            }
+            var drips = ent.drips;
+            for (var d = 0; d < drips.length; d++) {
+              var px = Math.round(drips[d].x);
+              var py = Math.round(drips[d].y);
+              if (px < 0 || py < 0 || px >= W || py >= H) continue;
+              consumed[py * W + px] = 1;
+            }
+          }
+        }
+
+        function render() {
+          if (!image || image.width !== W || image.height !== H) return;
+          var data = image.data;
+          var showCursor = false;
+          try { showCursor = canvas.matches(':focus-visible'); } catch (e) { /* old engine */ }
+          if (showCursor && !reduce && !cursorBlink) showCursor = false;
+          var ci = cursor.y * W + cursor.x;
+          for (var i = 0; i < N; i++) {
+            var on = created[i] || consumed[i];
+            if (showCursor && i === ci) on = on ? 0 : 1;
+            var o = i << 2;
+            if (on) {
+              data[o] = ONR; data[o + 1] = ONG; data[o + 2] = ONB;
+            } else {
+              data[o] = OFFR; data[o + 1] = OFFG; data[o + 2] = OFFB;
+            }
+            data[o + 3] = 255;
+          }
+          ctx.putImageData(image, 0, 0);
+        }
+
+        function applySize(cols, rows, cell, carry) {
+          W = cols;
+          H = rows;
+          N = W * H;
+          cellSize = cell;
+          created = new Uint8Array(N);
+          consumed = new Uint8Array(N);
+          if (cursor.x >= W) cursor.x = W - 1;
+          if (cursor.y >= H) cursor.y = H - 1;
+          if (cursor.x < 0) cursor.x = 0;
+          if (cursor.y < 0) cursor.y = 0;
+          canvas.width = W;
+          canvas.height = H;
+          canvas.style.width = (W * cellSize) + 'px';
+          canvas.style.height = (H * cellSize) + 'px';
+          image = ctx.createImageData(W, H);
+          ctx.imageSmoothingEnabled = false;
+          label();
+          if (carry) blit(carry.bits, carry.w, carry.h, created, W, H);
+          for (var i = entities.length - 1; i >= 0; i--) {
+            var ent = entities[i];
+            if (ent.oy > H + 2 || ent.ox > W + ent.w || ent.ox + ent.w < -2) entities.splice(i, 1);
+          }
+        }
+
+        function measureAndApply() {
+          if (activePointer !== null) {
+            pendingResize = true;
+            return;
+          }
+          var rect = stage.getBoundingClientRect();
+          var vw = Math.round(rect.width);
+          var vh = Math.round(rect.height);
+          if (vw < 8 || vh < 8) return;
+          var plan = planGrid(vw, vh);
+          if (plan.cols === W && plan.rows === H) {
+            if (plan.cell !== cellSize) {
+              cellSize = plan.cell;
+              canvas.style.width = (W * cellSize) + 'px';
+              canvas.style.height = (H * cellSize) + 'px';
+            }
+            return;
+          }
+          var carry = null;
+          if (W > 0 && ((viewingGift && giftDirty) || (!viewingGift && viewCommitted))) {
+            carry = snapshot();
+          }
+          var doc = viewingGift ? giftDoc : ownDoc;
+          applySize(plan.cols, plan.rows, plan.cell, carry || doc);
+          if (carry && !viewingGift) {
+            ownDoc = snapshot();
+            viewCommitted = false;
+            persistOwn();
+          }
+          if (!seeded) seed();
+          stamp();
+          render();
+        }
+
+        function step(dt) {
+          var dirty = false;
+          for (var i = entities.length - 1; i >= 0; i--) {
+            var ent = entities[i];
+            ent.age += dt;
+            if (!reduce) {
+              var px = Math.round(ent.ox + ent.swayNowX);
+              var py = Math.round(ent.oy + ent.swayNowY);
+              if (ent.vx) ent.ox += ent.vx * dt / 1000;
+              if (ent.vy) ent.oy += ent.vy * dt / 1000;
+              if (ent.sway) {
+                var wave = Math.sin((ent.age / ent.swayMs) * 6.283185) * ent.sway;
+                if (ent.swayY) ent.swayNowY = wave;
+                else ent.swayNowX = wave;
+              }
+              if (Math.round(ent.ox + ent.swayNowX) !== px || Math.round(ent.oy + ent.swayNowY) !== py) dirty = true;
+              if (ent.flapMs) {
+                var flap = (Math.floor(ent.age / ent.flapMs) & 1);
+                if (flap !== ent.flap) {
+                  ent.flap = flap;
+                  dirty = true;
+                }
+              }
+              if (ent.dripMs && ent.age - ent.lastDrip >= ent.dripMs && ent.drips.length < 4) {
+                ent.lastDrip = ent.age;
+                var tip = null;
+                for (var t = 0; t < ent.cells.length; t++) {
+                  var tc = ent.cells[t];
+                  if (!shown(tc, ent)) continue;
+                  if (!tip || tc.y > tip.y) tip = tc;
+                }
+                if (tip) {
+                  ent.drips.push({
+                    x: Math.round(ent.ox + ent.swayNowX) + tip.x,
+                    y: Math.round(ent.oy + ent.swayNowY) + tip.y + 1,
+                  });
+                  dirty = true;
+                }
+              }
+              for (var d = ent.drips.length - 1; d >= 0; d--) {
+                ent.drips[d].y += 20 * dt / 1000;
+                dirty = true;
+                if (ent.drips[d].y > H) ent.drips.splice(d, 1);
+              }
+              var phase = ent.age >= 1100 ? 2 : ent.age >= 480 ? 1 : 0;
+              if (phase !== ent.phase) {
+                ent.phase = phase;
+                dirty = true;
+              }
+            }
+            if (ent.age > ent.hold) {
+              ent.dissolveAcc += dt;
+              var gap = reduce ? 1700 : Math.max(90, 3400 / ent.cells.length);
+              var spins = 0;
+              while (ent.dissolveAcc >= gap && spins < 6) {
+                ent.dissolveAcc -= gap;
+                dissolveOne(ent);
+                dirty = true;
+                spins++;
+                if (!living(ent)) break;
+              }
+            }
+            var gone = !living(ent) && (!ent.drips.length || reduce);
+            if (!gone && ent.vy > 0 && ent.oy > H) gone = true;
+            if (!gone && ent.vx > 0 && ent.ox > W + 2) gone = true;
+            if (!gone && ent.vx < 0 && ent.ox + ent.w < -2) gone = true;
+            if (gone) {
+              entities.splice(i, 1);
+              dirty = true;
+            }
+          }
+          if (entities.length < 2) {
+            spawnAcc += dt;
+            var wait = reduce ? 9000 : 2200;
+            if (spawnAcc >= wait) {
+              spawnAcc = 0;
+              spawnNext();
+              dirty = true;
+            }
+          } else {
+            spawnAcc = 0;
+          }
+          if (dirty) stamp();
+          return dirty;
+        }
+
+        function frame(t) {
+          raf = window.requestAnimationFrame(frame);
+          if (!lastT) lastT = t;
+          var dt = t - lastT;
+          lastT = t;
+          if (dt > 200) dt = 200;
+          var dirty = step(dt);
+          var focused = false;
+          try { focused = canvas.matches(':focus-visible'); } catch (e) { /* old engine */ }
+          if (focused && !reduce) {
+            blinkAcc += dt;
+            if (blinkAcc >= 480) {
+              blinkAcc = 0;
+              cursorBlink = !cursorBlink;
+              dirty = true;
+            }
+          } else if (!cursorBlink) {
+            cursorBlink = true;
+            dirty = true;
+          }
+          if (dirty) render();
+        }
+
+        function plot(x, y) {
+          if (x < 0 || y < 0 || x >= W || y >= H) return false;
+          var i = y * W + x;
+          if (created[i] === strokeVal) return false;
+          created[i] = strokeVal;
+          if (viewingGift) giftDirty = true;
+          else viewCommitted = true;
+          return true;
+        }
+
+        function line(x0, y0, x1, y1) {
+          var dx = Math.abs(x1 - x0);
+          var sx = x0 < x1 ? 1 : -1;
+          var dy = -Math.abs(y1 - y0);
+          var sy = y0 < y1 ? 1 : -1;
+          var err = dx + dy;
+          var changed = false;
+          while (true) {
+            if (plot(x0, y0)) changed = true;
+            if (x0 === x1 && y0 === y1) break;
+            var e2 = 2 * err;
+            if (e2 >= dy) { err += dy; x0 += sx; }
+            if (e2 <= dx) { err += dx; y0 += sy; }
+          }
+          return changed;
+        }
+
+        function cellFromEvent(e) {
+          var rect = canvas.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0) return null;
+          var x = Math.floor(((e.clientX - rect.left) / rect.width) * W);
+          var y = Math.floor(((e.clientY - rect.top) / rect.height) * H);
+          if (x < 0) x = 0;
+          if (y < 0) y = 0;
+          if (x >= W) x = W - 1;
+          if (y >= H) y = H - 1;
+          return { x: x, y: y };
+        }
+
+        function stroke(e) {
+          var list = e.getCoalescedEvents ? e.getCoalescedEvents() : null;
+          if (!list || !list.length) list = [e];
+          var changed = false;
+          for (var i = 0; i < list.length; i++) {
+            var cell = cellFromEvent(list[i]);
+            if (!cell) continue;
+            if (lastCell) {
+              if (line(lastCell.x, lastCell.y, cell.x, cell.y)) changed = true;
+            } else if (plot(cell.x, cell.y)) changed = true;
+            lastCell = cell;
+            cursor.x = cell.x;
+            cursor.y = cell.y;
+          }
+          if (changed) {
+            render();
+            scheduleSave();
+          }
+        }
+
+        function finishStroke() {
+          lastCell = null;
+          if (viewingGift) updateChrome();
+          else {
+            window.clearTimeout(saveTimer);
+            commitView();
+          }
+          if (pendingResize) {
+            pendingResize = false;
+            measureAndApply();
+          }
+        }
+
+        function disarmClear() {
+          window.clearTimeout(clearTimer);
+          clearTimer = 0;
+          clearBtn.textContent = 'Clear';
+          clearBtn.setAttribute('aria-label', 'Clear drawing');
+          clearBtn.removeAttribute('data-armed');
+        }
+
+        function doClear() {
+          created.fill(0);
+          disarmClear();
+          render();
+          if (viewingGift) {
+            giftDirty = true;
+            updateChrome();
+            say('Cleared');
+            return;
+          }
+          window.clearTimeout(saveTimer);
+          ownDoc = null;
+          viewCommitted = false;
+          persistOwn();
+          say('Cleared');
+        }
+
+        function leaveGift(message) {
+          viewingGift = false;
+          giftDoc = null;
+          giftDirty = false;
+          if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+          updateChrome();
+          disarmClear();
+          render();
+          if (message) say(message);
+        }
+
+        function shareDoc() {
+          if (viewingGift) {
+            if (!giftDirty && giftDoc) return giftDoc;
+            return snapshot();
+          }
+          if (!viewCommitted && ownDoc) return ownDoc;
+          return snapshot();
+        }
+
+        canvas.addEventListener('pointerdown', function (e) {
+          if (activePointer !== null) return;
+          if (e.pointerType === 'mouse' && e.button !== 0) return;
+          e.preventDefault();
+          activePointer = e.pointerId;
+          try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* already gone */ }
+          disarmClear();
+          strokeVal = tool === 'erase' ? 0 : 1;
+          lastCell = null;
+          stroke(e);
+        }, { passive: false });
+
+        canvas.addEventListener('pointermove', function (e) {
+          if (e.pointerId !== activePointer) return;
+          stroke(e);
+        });
+
+        function endPointer(e) {
+          if (e.pointerId !== activePointer) return;
+          activePointer = null;
+          finishStroke();
+        }
+        canvas.addEventListener('pointerup', endPointer);
+        canvas.addEventListener('pointercancel', endPointer);
+        canvas.addEventListener('lostpointercapture', function (e) {
+          if (e.pointerId !== activePointer) return;
+          activePointer = null;
+          finishStroke();
+        });
+        canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+
+        canvas.addEventListener('keydown', function (e) {
+          var dx = 0, dy = 0;
+          if (e.key === 'ArrowLeft') dx = -1;
+          else if (e.key === 'ArrowRight') dx = 1;
+          else if (e.key === 'ArrowUp') dy = -1;
+          else if (e.key === 'ArrowDown') dy = 1;
+          else if (e.key === ' ' || e.key === 'Enter') {
+            e.preventDefault();
+            strokeVal = tool === 'erase' ? 0 : 1;
+            if (plot(cursor.x, cursor.y)) {
+              render();
+              scheduleSave();
+            }
+            return;
+          } else if (e.key === 'Escape') {
+            disarmClear();
+            return;
+          } else return;
+          e.preventDefault();
+          var nx = cursor.x + dx;
+          var ny = cursor.y + dy;
+          if (nx < 0 || ny < 0 || nx >= W || ny >= H) return;
+          if (e.shiftKey) {
+            strokeVal = tool === 'erase' ? 0 : 1;
+            if (line(cursor.x, cursor.y, nx, ny)) scheduleSave();
+          }
+          cursor.x = nx;
+          cursor.y = ny;
+          cursorBlink = true;
+          blinkAcc = 0;
+          render();
+        });
+
+        if (tools) {
+          tools.addEventListener('click', function (e) {
+            var node = e.target && e.target.nodeType === 1 ? e.target : e.target && e.target.parentElement;
+            var btn = node && node.closest ? node.closest('[data-tool]') : null;
+            if (!btn) return;
+            tool = btn.getAttribute('data-tool') === 'erase' ? 'erase' : 'draw';
+            disarmClear();
+            updateChrome();
+          });
+        }
+
+        clearBtn.addEventListener('click', function () {
+          if (clearBtn.getAttribute('data-armed') === 'true') {
+            doClear();
+            return;
+          }
+          clearBtn.textContent = 'Sure';
+          clearBtn.setAttribute('aria-label', 'Clear the drawing. Activate again to confirm.');
+          clearBtn.setAttribute('data-armed', 'true');
+          say('Activate again to clear');
+          window.clearTimeout(clearTimer);
+          clearTimer = window.setTimeout(disarmClear, 2200);
+        });
+
+        function copied() {
+          shareBtn.textContent = 'Copied';
+          shareBtn.setAttribute('aria-label', 'Link copied');
+          say('Link copied');
+          window.clearTimeout(copiedTimer);
+          copiedTimer = window.setTimeout(function () {
+            shareBtn.textContent = 'Share';
+            shareBtn.setAttribute('aria-label', 'Share drawing');
+          }, 1600);
+        }
+
+        function copyUrl(url) {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(url).then(copied, function () { fallbackCopy(url); });
+            return;
+          }
+          fallbackCopy(url);
+        }
+
+        function fallbackCopy(url) {
+          var ta = document.createElement('textarea');
+          ta.value = url;
+          ta.setAttribute('readonly', '');
+          ta.style.position = 'fixed';
+          ta.style.left = '-9999px';
+          document.body.appendChild(ta);
+          ta.select();
+          var ok = false;
+          try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+          ta.remove();
+          if (ok) copied();
+          else say('Could not copy');
+        }
+
+        shareBtn.addEventListener('click', function () {
+          var doc = shareDoc();
+          var url = location.origin + location.pathname + location.search + '#' + packDoc(doc.bits, doc.w, doc.h);
+          if (navigator.share) {
+            navigator.share({ url: url }).then(function () { /* the sheet confirmed it */ }, function (err) {
+              if (err && err.name === 'AbortError') return;
+              copyUrl(url);
+            });
+            return;
+          }
+          copyUrl(url);
+        });
+
+        if (mineBtn) {
+          mineBtn.addEventListener('click', function () {
+            project(ownDoc);
+            viewCommitted = false;
+            leaveGift('Your drawing');
+          });
+        }
+
+        if (keepBtn) {
+          keepBtn.addEventListener('click', function () {
+            if (!anyOn(created)) {
+              project(ownDoc);
+              viewCommitted = false;
+              leaveGift('Your drawing');
+              return;
+            }
+            ownDoc = snapshot();
+            viewCommitted = false;
+            if (!persistOwn()) {
+              say('Could not save');
+              return;
+            }
+            leaveGift('Kept');
+          });
+        }
+
+        motion.addEventListener('change', function () {
+          reduce = motion.matches;
+          for (var i = 0; i < entities.length; i++) {
+            var ent = entities[i];
+            if (reduce) {
+              ent.vx = 0;
+              ent.vy = 0;
+              ent.sway = 0;
+              ent.swayNowX = 0;
+              ent.swayNowY = 0;
+              ent.dripMs = 0;
+              ent.drips = [];
+              ent.flap = 0;
+              if (ent.ox < 0) ent.ox = 0;
+              if (ent.oy < 0) ent.oy = 0;
+              if (ent.ox > W - ent.w) ent.ox = Math.max(0, W - ent.w);
+              if (ent.oy > H - ent.h) ent.oy = Math.max(0, H - ent.h);
+            }
+          }
+          stamp();
+          render();
+        });
+
+        function queueResize() {
+          window.clearTimeout(resizeTimer);
+          resizeTimer = window.setTimeout(measureAndApply, 80);
+        }
+        window.addEventListener('resize', queueResize);
+        if (window.visualViewport) window.visualViewport.addEventListener('resize', queueResize);
+
+        document.addEventListener('visibilitychange', function () {
+          if (document.hidden) {
+            if (raf) window.cancelAnimationFrame(raf);
+            raf = 0;
+            lastT = 0;
+            return;
+          }
+          if (!raf) raf = window.requestAnimationFrame(frame);
+        });
+
+        ownDoc = loadOwn();
+        measureAndApply();
+        if (readHash()) sawHash = true;
+        showHash();
+        updateChrome();
+        window.addEventListener('hashchange', function () {
+          var gift = readHash();
+          if (!gift || !anyOn(gift.bits) || sameDoc(gift, ownDoc)) {
+            if (!viewingGift) return;
+            project(ownDoc);
+            viewCommitted = false;
+            leaveGift('');
+            return;
+          }
+          sawHash = true;
+          showHash();
+        });
+        window.addEventListener('load', function () {
+          if (sawHash) return;
+          if (showHash()) sawHash = true;
+        });
+        if (!W) {
+          window.requestAnimationFrame(function () {
+            measureAndApply();
+            if (!W) window.setTimeout(measureAndApply, 60);
+          });
+        }
+        stamp();
+        render();
+        raf = window.requestAnimationFrame(frame);
+      })();
+    </script>
+  </main>
+</ExperienceFrame>
+
+<style>
+  .stage {
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    background: #141311;
+    color: #ede4dd;
+    touch-action: none;
+  }
+
+  .screen {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: block;
+    background: #141311;
+    image-rendering: -moz-crisp-edges;
+    image-rendering: -webkit-optimize-contrast;
+    image-rendering: pixelated;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+    cursor: inherit;
+  }
+  .screen:focus-visible {
+    outline: 1px solid rgba(243, 236, 228, 0.45);
+    outline-offset: -8px;
+  }
+
+  .sr-quote,
+  .status {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    margin: 0;
+  }
+  .sr-quote p,
+  .sr-quote footer {
+    margin: 0;
+  }
+
+  .corner {
+    position: fixed;
+    z-index: 100;
+    top: 0;
+    right: 0;
+    margin: 0;
+    padding: clamp(1.1rem, 3vw, 1.8rem) var(--pad-x);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: baseline;
+    gap: 1.15rem;
+    max-width: 100%;
+    font-family: var(--font-display, system-ui, sans-serif);
+    font-weight: 500;
+    font-size: 0.95rem;
+    letter-spacing: 0.01em;
+    line-height: 1;
+  }
+  .corner button {
+    appearance: none;
+    background: none;
+    border: 0;
+    margin: 0;
+    padding: 0;
+    font: inherit;
+    color: rgba(243, 236, 228, 0.55);
+    cursor: inherit;
+    position: relative;
+  }
+  .corner button::after {
+    content: '';
+    position: absolute;
+    inset: -0.55rem -0.25rem;
+  }
+  .corner button:hover,
+  .corner button:focus-visible {
+    color: #f3ece4;
+  }
+  .corner button:focus-visible {
+    outline: 1px solid currentColor;
+    outline-offset: 6px;
+  }
+  .corner button[hidden] {
+    display: none !important;
+  }
+
+  .tools {
+    position: fixed;
+    z-index: 100;
+    right: 0;
+    bottom: 0;
+    margin: 0;
+    padding: clamp(1.1rem, 3vw, 1.8rem) var(--pad-x);
+    display: flex;
+    gap: 0.15rem;
+    font-family: var(--font-display, system-ui, sans-serif);
+    font-weight: 500;
+    font-size: 0.78rem;
+    letter-spacing: 0.01em;
+    line-height: 1;
+  }
+  .tools button {
+    appearance: none;
+    background: none;
+    border: 0;
+    margin: 0;
+    padding: 0.55rem 0.35rem;
+    font: inherit;
+    color: rgba(243, 236, 228, 0.32);
+    cursor: inherit;
+  }
+  .tools button[aria-pressed='true'],
+  .tools button[data-armed='true'] {
+    color: rgba(243, 236, 228, 0.78);
+  }
+  .tools button:focus-visible {
+    outline: 1px solid currentColor;
+    outline-offset: 3px;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    /* Drift, sway, drip, bloom, and dissolve run in the script, and only
+       when this matches. A pixel is on or it is off. */
+  }
+</style>
