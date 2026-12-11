@@ -1,0 +1,1054 @@
+---
+import type { CollectionEntry } from 'astro:content';
+import ExperienceFrame from '../layouts/ExperienceFrame.astro';
+
+/**
+ * "What I create, I remember. What I consume, I forget." — Naval Ravikant
+ *
+ * An 84×48 screen, the size of a Nokia 5110: one bitmap, two tones, scaled
+ * up by whole pixels so the squares stay crisp. Shapes, marquees, and little
+ * sprites drift across it on their own. Leave them and they go out one pixel
+ * at a time, and nothing of them remains. A pixel you draw stays. It is saved
+ * on this device.
+ *
+ * A link can carry the bitmap to someone else (bit-packed or run-length
+ * encoded, whichever is shorter, then base64url, in the hash — nothing is
+ * sent to a server). Opening that link shows their drawing and leaves yours
+ * where it is until you choose Keep. Mine returns to what this device saved.
+ *
+ * The quote is not a caption. It stays in the document as visually hidden
+ * text, and the stage's accessible name credits Naval Ravikant.
+ *
+ * Drift runs only when the viewer has not asked for reduced motion. Under
+ * prefers-reduced-motion the patterns hold still, and a pixel goes out only
+ * now and then.
+ */
+
+interface Props {
+  quote: CollectionEntry<'quotes'>;
+}
+
+const { quote } = Astro.props;
+const { attribution } = quote.data;
+const body = (quote.body ?? '').replace(/\s+/g, ' ').trim();
+
+const W = 84;
+const H = 48;
+---
+
+<ExperienceFrame quote={quote} backdrop="#141311">
+  <main class="stage" data-screen aria-label={attribution ? `${body} ${attribution}` : body}>
+    <blockquote class="sr-quote">
+      <p>{body}</p>
+      {
+        attribution && (
+          <footer>
+            — <cite>{attribution}</cite>
+          </footer>
+        )
+      }
+    </blockquote>
+
+    <nav class="tools needs-js" aria-label="Tools" data-tools>
+      <button type="button" data-tool="draw" aria-pressed="true" aria-label="Draw">Draw</button>
+      <button type="button" data-tool="erase" aria-pressed="false" aria-label="Erase">
+        Erase
+      </button>
+      <button type="button" data-clear aria-label="Clear drawing">Clear</button>
+    </nav>
+
+    <div class="composition" data-fit>
+      <canvas
+        class="screen"
+        width={W}
+        height={H}
+        tabindex="0"
+        draggable="false"
+        aria-label="Drawing screen, 84 by 48 pixels. Arrow keys move. Space draws or erases."
+        data-screen-canvas></canvas>
+    </div>
+
+    <div class="corner needs-js" data-corner>
+      <button type="button" data-mine hidden aria-label="My drawing">Mine</button>
+      <button type="button" data-keep hidden aria-label="Keep this drawing">Keep</button>
+      <button type="button" data-share aria-label="Share drawing">Share</button>
+    </div>
+
+    <p class="status" data-status aria-live="polite"></p>
+    <noscript><style>.needs-js { display: none !important; }</style></noscript>
+
+    <script is:inline>
+      (function () {
+        var stage = document.currentScript && document.currentScript.parentElement;
+        if (!stage || !stage.hasAttribute('data-screen')) {
+          stage = document.querySelector('[data-screen]');
+        }
+        if (!stage) return;
+
+        var canvas = stage.querySelector('[data-screen-canvas]');
+        var fitEl = stage.querySelector('[data-fit]');
+        var tools = stage.querySelector('[data-tools]');
+        var drawBtn = stage.querySelector('[data-tool="draw"]');
+        var eraseBtn = stage.querySelector('[data-tool="erase"]');
+        var clearBtn = stage.querySelector('[data-clear]');
+        var shareBtn = stage.querySelector('[data-share]');
+        var mineBtn = stage.querySelector('[data-mine]');
+        var keepBtn = stage.querySelector('[data-keep]');
+        var statusEl = stage.querySelector('[data-status]');
+        if (!canvas || !fitEl || !drawBtn || !eraseBtn || !clearBtn || !shareBtn) return;
+
+        var ctx = canvas.getContext('2d');
+        if (!ctx) return;
+
+        // Nokia 5110. 84×48 = 4032 bits = 504 bytes, so the packed form
+        // divides cleanly by three and base64 needs no padding.
+        var W = canvas.width;
+        var H = canvas.height;
+        var N = W * H;
+        var KEY = 'jm:naval-ravikant-what-i-create';
+        var ONR = 231, ONG = 224, ONB = 212;
+        var OFFR = 46, OFFG = 41, OFFB = 36;
+
+        var created = new Uint8Array(N);
+        var consumed = new Uint8Array(N);
+        var stored = new Uint8Array(N);
+        var image = ctx.createImageData(W, H);
+        ctx.imageSmoothingEnabled = false;
+
+        var tool = 'draw';
+        var strokeVal = 1;
+        var viewingGift = false;
+        var cursor = { x: (W / 2) | 0, y: (H / 2) | 0 };
+        var cursorBlink = true;
+        var scaleNow = 0;
+        var entities = [];
+        var lastCell = null;
+        var activePointer = null;
+        var saveTimer = 0;
+        var clearTimer = 0;
+        var copiedTimer = 0;
+        var raf = 0;
+        var lastT = 0;
+        var spawnAcc = 0;
+        var blinkAcc = 0;
+
+        var motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+        var reduce = motion.matches;
+
+        function packBits(bits) {
+          var out = new Uint8Array(N >> 3);
+          for (var i = 0; i < N; i++) {
+            if (bits[i]) out[i >> 3] |= 128 >> (i & 7);
+          }
+          return out;
+        }
+
+        function unpackBits(bytes) {
+          if (!bytes || bytes.length !== (N >> 3)) return null;
+          var bits = new Uint8Array(N);
+          for (var i = 0; i < N; i++) bits[i] = (bytes[i >> 3] >> (7 - (i & 7))) & 1;
+          return bits;
+        }
+
+        // High bit is the tone, low seven bits are length−1 (1–128 pixels).
+        function rleEncode(bits) {
+          var runs = [];
+          var i = 0;
+          while (i < N) {
+            var color = bits[i] ? 1 : 0;
+            var len = 1;
+            while (i + len < N && len < 128 && (bits[i + len] ? 1 : 0) === color) len++;
+            runs.push((color << 7) | (len - 1));
+            i += len;
+          }
+          return new Uint8Array(runs);
+        }
+
+        function rleDecode(bytes) {
+          var bits = new Uint8Array(N);
+          var i = 0;
+          for (var r = 0; r < bytes.length; r++) {
+            var color = bytes[r] >> 7;
+            var len = (bytes[r] & 127) + 1;
+            for (var k = 0; k < len; k++) {
+              if (i >= N) return null;
+              bits[i++] = color;
+            }
+          }
+          if (i !== N) return null;
+          return bits;
+        }
+
+        function b64urlEncode(bytes) {
+          var bin = '';
+          for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+          return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+        }
+
+        function b64urlDecode(s) {
+          if (!s || s.length % 4 === 1 || !/^[A-Za-z0-9_-]+$/.test(s)) return null;
+          var pad = (4 - (s.length % 4)) % 4;
+          var b64 = s.replace(/-/g, '+').replace(/_/g, '/') + '===='.slice(0, pad);
+          var bin;
+          try { bin = atob(b64); } catch (e) { return null; }
+          var out = new Uint8Array(bin.length);
+          for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+          return out;
+        }
+
+        function pack(bits) {
+          var raw = b64urlEncode(packBits(bits));
+          var runs = b64urlEncode(rleEncode(bits));
+          return runs.length < raw.length ? 'r' + runs : 'b' + raw;
+        }
+
+        function unpack(payload) {
+          if (!payload || payload.length < 2) return null;
+          var kind = payload.charAt(0);
+          var bytes = b64urlDecode(payload.slice(1));
+          if (!bytes) return null;
+          if (kind === 'b') return unpackBits(bytes);
+          if (kind === 'r') return rleDecode(bytes);
+          return null;
+        }
+
+        function same(a, b) {
+          if (!a || !b || a.length !== b.length) return false;
+          for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+          return true;
+        }
+
+        function anyOn(bits) {
+          for (var i = 0; i < bits.length; i++) if (bits[i]) return true;
+          return false;
+        }
+
+        function say(text) {
+          if (!statusEl) return;
+          statusEl.textContent = '';
+          window.setTimeout(function () { statusEl.textContent = text; }, 30);
+        }
+
+        function updateChrome() {
+          drawBtn.setAttribute('aria-pressed', tool === 'draw' ? 'true' : 'false');
+          eraseBtn.setAttribute('aria-pressed', tool === 'erase' ? 'true' : 'false');
+          if (mineBtn) mineBtn.hidden = !viewingGift;
+          if (keepBtn) keepBtn.hidden = !viewingGift || !anyOn(created);
+        }
+
+        function writeStored() {
+          try {
+            if (!anyOn(created)) localStorage.removeItem(KEY);
+            else localStorage.setItem(KEY, pack(created));
+          } catch (e) {
+            return false;
+          }
+          stored.set(created);
+          return true;
+        }
+
+        function scheduleSave() {
+          updateChrome();
+          if (viewingGift) return;
+          window.clearTimeout(saveTimer);
+          saveTimer = window.setTimeout(writeStored, 180);
+        }
+
+        function loadStored() {
+          try {
+            var raw = localStorage.getItem(KEY);
+            if (!raw) return;
+            var bits = unpack(raw);
+            if (bits) stored.set(bits);
+          } catch (e) { /* private mode, or an older value */ }
+        }
+
+        function readHash() {
+          var h = location.hash;
+          if (!h || h.length < 3) return null;
+          h = h.slice(1);
+          try { h = decodeURIComponent(h); } catch (e) { return null; }
+          return unpack(h);
+        }
+
+        // A full load has the hash before this runs. Opening the link while
+        // this page is already up only fires hashchange, and a redirect can
+        // put the hash back after parse. The saved drawing stays put until Keep.
+        var sawHash = false;
+        function showHash() {
+          var gift = readHash();
+          if (!gift || same(gift, stored)) return false;
+          created.set(gift);
+          viewingGift = true;
+          updateChrome();
+          disarmClear();
+          render();
+          return true;
+        }
+
+        function glyph(rows) {
+          var cells = [];
+          for (var y = 0; y < rows.length; y++) {
+            var row = rows[y];
+            for (var x = 0; x < row.length; x++) {
+              if (row.charAt(x) === '#') cells.push({ x: x, y: y });
+            }
+          }
+          return cells;
+        }
+
+        function circle(r) {
+          var cells = [];
+          var seen = {};
+          function add(x, y) {
+            var k = x + ',' + y;
+            if (seen[k]) return;
+            seen[k] = 1;
+            cells.push({ x: x, y: y });
+          }
+          var x = r, y = 0, d = 1 - r;
+          while (x >= y) {
+            add(x, y); add(y, x); add(-x, y); add(-y, x);
+            add(-x, -y); add(-y, -x); add(x, -y); add(y, -x);
+            y++;
+            if (d < 0) d += 2 * y + 1;
+            else { x--; d += 2 * (y - x) + 1; }
+          }
+          return cells;
+        }
+
+        function rect(w, h) {
+          var cells = [];
+          for (var y = 0; y < h; y++) {
+            for (var x = 0; x < w; x++) {
+              if (x === 0 || y === 0 || x === w - 1 || y === h - 1) cells.push({ x: x, y: y });
+            }
+          }
+          return cells;
+        }
+
+        function diamond(r) {
+          var cells = [];
+          for (var y = -r; y <= r; y++) {
+            var span = r - Math.abs(y);
+            cells.push({ x: -span, y: y });
+            if (span) cells.push({ x: span, y: y });
+          }
+          return cells;
+        }
+
+        function sine(len, amp) {
+          var cells = [];
+          var seen = {};
+          for (var i = 0; i < len; i++) {
+            var y = Math.round(Math.sin(i * 0.5) * amp);
+            for (var t = 0; t < 2; t++) {
+              var k = i + ',' + (y + t);
+              if (seen[k]) continue;
+              seen[k] = 1;
+              cells.push({ x: i, y: y + t });
+            }
+          }
+          return cells;
+        }
+
+        function repeatGlyph(rows, count, gap) {
+          var g = glyph(rows);
+          var w = 0;
+          for (var i = 0; i < rows.length; i++) if (rows[i].length > w) w = rows[i].length;
+          var cells = [];
+          var step = w + gap;
+          for (var n = 0; n < count; n++) {
+            for (var c = 0; c < g.length; c++) cells.push({ x: g[c].x + n * step, y: g[c].y });
+          }
+          return cells;
+        }
+
+        var FISH = ['#  ', '####', '#  '];
+        var BIRD = [' # ', '# #', ' # ', '# #'];
+        var BOX = ['####', '#  #', '#  #', '####'];
+        var PLUS = [' # ', '###', ' # '];
+        var CHEV = ['#  ', ' # ', '  #', ' # ', '#  '];
+
+        function randomArt() {
+          var n = Math.random();
+          if (n < 0.22) return glyph([FISH, BIRD, BOX, PLUS, CHEV][(Math.random() * 5) | 0]);
+          if (n < 0.5) {
+            var k = Math.random();
+            if (k < 0.4) return circle(3 + ((Math.random() * 3) | 0));
+            if (k < 0.7) return rect(5 + ((Math.random() * 7) | 0), 4 + ((Math.random() * 4) | 0));
+            return diamond(2 + ((Math.random() * 3) | 0));
+          }
+          if (n < 0.75) return sine(26 + ((Math.random() * 24) | 0), 2 + ((Math.random() * 2) | 0));
+          return repeatGlyph([PLUS, ['##', '##'], CHEV][(Math.random() * 3) | 0], 4 + ((Math.random() * 4) | 0), 3);
+        }
+
+        function boundsOf(cells) {
+          var minX = 0, maxX = 0, minY = 0, maxY = 0;
+          for (var i = 0; i < cells.length; i++) {
+            var c = cells[i];
+            if (i === 0 || c.x < minX) minX = c.x;
+            if (i === 0 || c.x > maxX) maxX = c.x;
+            if (i === 0 || c.y < minY) minY = c.y;
+            if (i === 0 || c.y > maxY) maxY = c.y;
+          }
+          return { minX: minX, maxX: maxX, minY: minY, maxY: maxY, w: maxX - minX + 1, h: maxY - minY + 1 };
+        }
+
+        function adopt(cells, ox, oy, vx) {
+          var b = boundsOf(cells);
+          var shifted = [];
+          for (var i = 0; i < cells.length; i++) {
+            shifted.push({ x: cells[i].x - b.minX, y: cells[i].y - b.minY, on: 1 });
+          }
+          return {
+            cells: shifted,
+            w: b.w,
+            h: b.h,
+            ox: ox,
+            oy: oy,
+            vx: vx,
+            age: 0,
+            hold: reduce ? 1600 : 700,
+            alive: shifted.length,
+            total: shifted.length,
+            dissolveAcc: 0,
+          };
+        }
+
+        function dissolveOne(ent) {
+          if (ent.alive <= 0) return;
+          var pick = (Math.random() * ent.alive) | 0;
+          for (var i = 0; i < ent.cells.length; i++) {
+            if (!ent.cells[i].on) continue;
+            if (pick === 0) {
+              ent.cells[i].on = 0;
+              ent.alive--;
+              return;
+            }
+            pick--;
+          }
+        }
+
+        // Consumed pixels are stamped into their own buffer. They never
+        // write the drawing, so a pattern can pass over it and leave it.
+        function stamp() {
+          consumed.fill(0);
+          for (var e = 0; e < entities.length; e++) {
+            var ent = entities[e];
+            var ox = Math.round(ent.ox);
+            var oy = Math.round(ent.oy);
+            var cells = ent.cells;
+            for (var i = 0; i < cells.length; i++) {
+              var c = cells[i];
+              if (!c.on) continue;
+              var x = ox + c.x;
+              var y = oy + c.y;
+              if (x < 0 || y < 0 || x >= W || y >= H) continue;
+              consumed[y * W + x] = 1;
+            }
+          }
+        }
+
+        function spawnRandom() {
+          var cells = randomArt();
+          var b = boundsOf(cells);
+          var roomX = Math.max(0, W - b.w);
+          var roomY = Math.max(0, H - b.h);
+          var ox = reduce ? ((Math.random() * (roomX + 1)) | 0) : W + 1;
+          var oy = (Math.random() * (roomY + 1)) | 0;
+          var vx = reduce ? 0 : -(8 + Math.random() * 5);
+          entities.push(adopt(cells, ox, oy, vx));
+        }
+
+        function seed() {
+          if (reduce) {
+            entities.push(adopt(diamond(4), 14, 14, 0));
+            entities.push(adopt(glyph(FISH), 52, 20, 0));
+            return;
+          }
+          entities.push(adopt(diamond(3), 18, 16, -6));
+          entities.push(adopt(sine(32, 2), 38, 12, -8));
+        }
+
+        function render() {
+          var data = image.data;
+          var showCursor = false;
+          try { showCursor = canvas.matches(':focus-visible'); } catch (e) { /* old engine */ }
+          if (showCursor && !reduce && !cursorBlink) showCursor = false;
+          var ci = cursor.y * W + cursor.x;
+          for (var i = 0; i < N; i++) {
+            var on = created[i] || consumed[i];
+            if (showCursor && i === ci) on = on ? 0 : 1;
+            var o = i << 2;
+            if (on) {
+              data[o] = ONR; data[o + 1] = ONG; data[o + 2] = ONB;
+            } else {
+              data[o] = OFFR; data[o + 1] = OFFG; data[o + 2] = OFFB;
+            }
+            data[o + 3] = 255;
+          }
+          ctx.putImageData(image, 0, 0);
+        }
+
+        // Whole pixels only. A fractional CSS size would blur the bitmap
+        // even with image-rendering: pixelated.
+        function fit() {
+          var rect = fitEl.getBoundingClientRect();
+          if (rect.width < 8 || rect.height < 8) return;
+          var sx = Math.floor(rect.width / W);
+          var sy = Math.floor(rect.height / H);
+          var scale = sx < sy ? sx : sy;
+          if (scale < 1) scale = 1;
+          if (scale === scaleNow) return;
+          scaleNow = scale;
+          // The stylesheet's max-height is only a no-script fallback. Left
+          // in place it squashes the bitmap off a whole-pixel scale.
+          canvas.style.width = (W * scale) + 'px';
+          canvas.style.height = (H * scale) + 'px';
+          canvas.style.maxWidth = 'none';
+          canvas.style.maxHeight = 'none';
+        }
+
+        function step(dt) {
+          var dirty = false;
+          for (var i = entities.length - 1; i >= 0; i--) {
+            var ent = entities[i];
+            ent.age += dt;
+            if (!reduce && ent.vx) {
+              var prev = Math.round(ent.ox);
+              ent.ox += ent.vx * dt / 1000;
+              if (Math.round(ent.ox) !== prev) dirty = true;
+            }
+            if (ent.age > ent.hold && ent.alive > 0) {
+              ent.dissolveAcc += dt;
+              var gap = reduce ? 1700 : Math.max(70, 2600 / ent.total);
+              var spins = 0;
+              while (ent.dissolveAcc >= gap && ent.alive > 0 && spins < 8) {
+                ent.dissolveAcc -= gap;
+                dissolveOne(ent);
+                dirty = true;
+                spins++;
+              }
+            }
+            if (ent.alive <= 0 || ent.ox + ent.w < 0) {
+              entities.splice(i, 1);
+              dirty = true;
+            }
+          }
+          if (entities.length < 2) {
+            spawnAcc += dt;
+            if (spawnAcc >= (reduce ? 9000 : 1500)) {
+              spawnAcc = 0;
+              spawnRandom();
+              dirty = true;
+            }
+          } else {
+            spawnAcc = 0;
+          }
+          if (dirty) stamp();
+          return dirty;
+        }
+
+        function frame(t) {
+          raf = window.requestAnimationFrame(frame);
+          if (!lastT) lastT = t;
+          var dt = t - lastT;
+          lastT = t;
+          if (dt > 200) dt = 200;
+          var dirty = step(dt);
+          var focused = false;
+          try { focused = canvas.matches(':focus-visible'); } catch (e) { /* old engine */ }
+          if (focused && !reduce) {
+            blinkAcc += dt;
+            if (blinkAcc >= 480) {
+              blinkAcc = 0;
+              cursorBlink = !cursorBlink;
+              dirty = true;
+            }
+          } else if (!cursorBlink) {
+            cursorBlink = true;
+            dirty = true;
+          }
+          if (dirty) render();
+        }
+
+        function plot(x, y) {
+          if (x < 0 || y < 0 || x >= W || y >= H) return false;
+          var i = y * W + x;
+          if (created[i] === strokeVal) return false;
+          created[i] = strokeVal;
+          return true;
+        }
+
+        function line(x0, y0, x1, y1) {
+          var dx = Math.abs(x1 - x0);
+          var sx = x0 < x1 ? 1 : -1;
+          var dy = -Math.abs(y1 - y0);
+          var sy = y0 < y1 ? 1 : -1;
+          var err = dx + dy;
+          var changed = false;
+          while (true) {
+            if (plot(x0, y0)) changed = true;
+            if (x0 === x1 && y0 === y1) break;
+            var e2 = 2 * err;
+            if (e2 >= dy) { err += dy; x0 += sx; }
+            if (e2 <= dx) { err += dx; y0 += sy; }
+          }
+          return changed;
+        }
+
+        function cellFromEvent(e) {
+          var rect = canvas.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0) return null;
+          var x = Math.floor(((e.clientX - rect.left) / rect.width) * W);
+          var y = Math.floor(((e.clientY - rect.top) / rect.height) * H);
+          if (x < 0) x = 0;
+          if (y < 0) y = 0;
+          if (x >= W) x = W - 1;
+          if (y >= H) y = H - 1;
+          return { x: x, y: y };
+        }
+
+        function stroke(e) {
+          var list = e.getCoalescedEvents ? e.getCoalescedEvents() : null;
+          if (!list || !list.length) list = [e];
+          var changed = false;
+          for (var i = 0; i < list.length; i++) {
+            var cell = cellFromEvent(list[i]);
+            if (!cell) continue;
+            if (lastCell) {
+              if (line(lastCell.x, lastCell.y, cell.x, cell.y)) changed = true;
+            } else if (plot(cell.x, cell.y)) changed = true;
+            lastCell = cell;
+            cursor.x = cell.x;
+            cursor.y = cell.y;
+          }
+          if (changed) {
+            render();
+            scheduleSave();
+          }
+        }
+
+        function finishStroke() {
+          lastCell = null;
+          if (viewingGift) {
+            updateChrome();
+            return;
+          }
+          window.clearTimeout(saveTimer);
+          writeStored();
+        }
+
+        function disarmClear() {
+          window.clearTimeout(clearTimer);
+          clearTimer = 0;
+          clearBtn.textContent = 'Clear';
+          clearBtn.setAttribute('aria-label', 'Clear drawing');
+          clearBtn.removeAttribute('data-armed');
+        }
+
+        function doClear() {
+          created.fill(0);
+          disarmClear();
+          render();
+          if (viewingGift) {
+            updateChrome();
+            say('Cleared');
+            return;
+          }
+          window.clearTimeout(saveTimer);
+          writeStored();
+          say('Cleared');
+        }
+
+        function leaveGift(message) {
+          viewingGift = false;
+          if (location.hash) {
+            history.replaceState(null, '', location.pathname + location.search);
+          }
+          updateChrome();
+          disarmClear();
+          render();
+          if (message) say(message);
+        }
+
+        canvas.addEventListener('pointerdown', function (e) {
+          if (activePointer !== null) return;
+          if (e.pointerType === 'mouse' && e.button !== 0) return;
+          e.preventDefault();
+          activePointer = e.pointerId;
+          try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* already gone */ }
+          disarmClear();
+          strokeVal = tool === 'erase' ? 0 : 1;
+          lastCell = null;
+          stroke(e);
+        }, { passive: false });
+
+        canvas.addEventListener('pointermove', function (e) {
+          if (e.pointerId !== activePointer) return;
+          stroke(e);
+        });
+
+        function endPointer(e) {
+          if (e.pointerId !== activePointer) return;
+          activePointer = null;
+          finishStroke();
+        }
+        canvas.addEventListener('pointerup', endPointer);
+        canvas.addEventListener('pointercancel', endPointer);
+        canvas.addEventListener('lostpointercapture', function (e) {
+          if (e.pointerId !== activePointer) return;
+          activePointer = null;
+          finishStroke();
+        });
+        canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+
+        canvas.addEventListener('keydown', function (e) {
+          var dx = 0, dy = 0;
+          if (e.key === 'ArrowLeft') dx = -1;
+          else if (e.key === 'ArrowRight') dx = 1;
+          else if (e.key === 'ArrowUp') dy = -1;
+          else if (e.key === 'ArrowDown') dy = 1;
+          else if (e.key === ' ' || e.key === 'Enter') {
+            e.preventDefault();
+            strokeVal = tool === 'erase' ? 0 : 1;
+            if (plot(cursor.x, cursor.y)) {
+              render();
+              scheduleSave();
+            }
+            return;
+          } else if (e.key === 'Escape') {
+            disarmClear();
+            return;
+          } else return;
+          e.preventDefault();
+          var nx = cursor.x + dx;
+          var ny = cursor.y + dy;
+          if (nx < 0 || ny < 0 || nx >= W || ny >= H) return;
+          if (e.shiftKey) {
+            strokeVal = tool === 'erase' ? 0 : 1;
+            if (line(cursor.x, cursor.y, nx, ny)) scheduleSave();
+          }
+          cursor.x = nx;
+          cursor.y = ny;
+          cursorBlink = true;
+          blinkAcc = 0;
+          render();
+        });
+
+        if (tools) {
+          tools.addEventListener('click', function (e) {
+            var node = e.target && e.target.nodeType === 1 ? e.target : e.target && e.target.parentElement;
+            var btn = node && node.closest ? node.closest('[data-tool]') : null;
+            if (!btn) return;
+            tool = btn.getAttribute('data-tool') === 'erase' ? 'erase' : 'draw';
+            disarmClear();
+            updateChrome();
+          });
+        }
+
+        clearBtn.addEventListener('click', function () {
+          if (clearBtn.getAttribute('data-armed') === 'true') {
+            doClear();
+            return;
+          }
+          clearBtn.textContent = 'Sure';
+          clearBtn.setAttribute('aria-label', 'Clear the drawing. Activate again to confirm.');
+          clearBtn.setAttribute('data-armed', 'true');
+          say('Activate again to clear');
+          window.clearTimeout(clearTimer);
+          clearTimer = window.setTimeout(disarmClear, 2200);
+        });
+
+        function copied() {
+          shareBtn.textContent = 'Copied';
+          shareBtn.setAttribute('aria-label', 'Link copied');
+          say('Link copied');
+          window.clearTimeout(copiedTimer);
+          copiedTimer = window.setTimeout(function () {
+            shareBtn.textContent = 'Share';
+            shareBtn.setAttribute('aria-label', 'Share drawing');
+          }, 1600);
+        }
+
+        function copyUrl(url) {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(url).then(copied, function () { fallbackCopy(url); });
+            return;
+          }
+          fallbackCopy(url);
+        }
+
+        function fallbackCopy(url) {
+          var ta = document.createElement('textarea');
+          ta.value = url;
+          ta.setAttribute('readonly', '');
+          ta.style.position = 'fixed';
+          ta.style.left = '-9999px';
+          document.body.appendChild(ta);
+          ta.select();
+          var ok = false;
+          try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+          ta.remove();
+          if (ok) copied();
+          else say('Could not copy');
+        }
+
+        shareBtn.addEventListener('click', function () {
+          var url = location.origin + location.pathname + location.search + '#' + pack(created);
+          var data = { url: url };
+          if (navigator.share) {
+            navigator.share(data).then(function () { /* the sheet confirmed it */ }, function (err) {
+              if (err && err.name === 'AbortError') return;
+              copyUrl(url);
+            });
+            return;
+          }
+          copyUrl(url);
+        });
+
+        if (mineBtn) {
+          mineBtn.addEventListener('click', function () {
+            created.set(stored);
+            leaveGift('Your drawing');
+          });
+        }
+
+        if (keepBtn) {
+          keepBtn.addEventListener('click', function () {
+            if (!anyOn(created)) {
+              created.set(stored);
+              leaveGift('Your drawing');
+              return;
+            }
+            if (!writeStored()) {
+              say('Could not save');
+              return;
+            }
+            leaveGift('Kept');
+          });
+        }
+
+        motion.addEventListener('change', function () {
+          reduce = motion.matches;
+          for (var i = 0; i < entities.length; i++) {
+            var ent = entities[i];
+            if (reduce) {
+              ent.vx = 0;
+              if (ent.ox > W - ent.w) ent.ox = Math.max(0, W - ent.w);
+              if (ent.ox + ent.w < 1) ent.ox = 0;
+            } else if (!ent.vx) {
+              ent.vx = -(8 + Math.random() * 5);
+            }
+          }
+          stamp();
+          render();
+        });
+
+        if (window.ResizeObserver) {
+          new ResizeObserver(function () { fit(); }).observe(fitEl);
+        }
+        window.addEventListener('resize', fit);
+
+        document.addEventListener('visibilitychange', function () {
+          if (document.hidden) {
+            if (raf) window.cancelAnimationFrame(raf);
+            raf = 0;
+            lastT = 0;
+            return;
+          }
+          if (!raf) raf = window.requestAnimationFrame(frame);
+        });
+
+        loadStored();
+        created.set(stored);
+        // Same bits as what this device already kept: it is not someone else's.
+        if (readHash()) sawHash = true;
+        showHash();
+        updateChrome();
+        window.addEventListener('hashchange', function () {
+          var gift = readHash();
+          if (!gift || same(gift, stored)) {
+            if (!viewingGift) return;
+            created.set(stored);
+            viewingGift = false;
+            updateChrome();
+            render();
+            return;
+          }
+          sawHash = true;
+          showHash();
+        });
+        window.addEventListener('load', function () {
+          if (sawHash) return;
+          if (showHash()) sawHash = true;
+        });
+        seed();
+        stamp();
+        fit();
+        if (!scaleNow) {
+          window.requestAnimationFrame(function () {
+            fit();
+            if (!scaleNow) window.setTimeout(fit, 60);
+          });
+        }
+        render();
+        raf = window.requestAnimationFrame(frame);
+      })();
+    </script>
+  </main>
+</ExperienceFrame>
+
+<style>
+  .stage {
+    /* Fill the frame's content box. Body padding is the safe-area inset, and
+       the frame's box-sizing is border-box, so this is exactly the viewport. */
+    height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    display: grid;
+    place-items: center;
+    box-sizing: border-box;
+    overflow: hidden;
+    background: #141311;
+    color: #ede4dd;
+    /* Share sits top-right, the tools bottom-right, Back bottom-left.
+       This padding is their full box, so the screen never sits under them. */
+    padding:
+      calc(2 * clamp(1.1rem, 3vw, 1.8rem) + 0.35rem)
+      clamp(0.65rem, 1.8vw, 1.15rem)
+      calc(2 * clamp(1.1rem, 3vw, 1.8rem) + 0.45rem);
+  }
+
+  .composition {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    display: grid;
+    place-items: center;
+  }
+
+  .screen {
+    display: block;
+    width: min(100%, calc((100dvh - 9rem) * 84 / 48));
+    max-height: calc(100dvh - 9rem);
+    height: auto;
+    aspect-ratio: 84 / 48;
+    background: #2e2924;
+    image-rendering: -moz-crisp-edges;
+    image-rendering: -webkit-optimize-contrast;
+    image-rendering: pixelated;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    cursor: inherit;
+  }
+  .screen:focus-visible {
+    outline: 1px solid rgba(243, 236, 228, 0.55);
+    outline-offset: 6px;
+  }
+
+  .sr-quote,
+  .status {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    margin: 0;
+  }
+  .sr-quote p,
+  .sr-quote footer {
+    margin: 0;
+  }
+
+  /* Top-right, the other corner from Back. Same type and inset as the
+     clock on the day grid. */
+  .corner {
+    position: fixed;
+    z-index: 100;
+    top: 0;
+    right: 0;
+    margin: 0;
+    padding: clamp(1.1rem, 3vw, 1.8rem) var(--pad-x);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: baseline;
+    gap: 1.15rem;
+    max-width: 100%;
+    font-family: var(--font-display, system-ui, sans-serif);
+    font-weight: 500;
+    font-size: 0.95rem;
+    letter-spacing: 0.01em;
+    line-height: 1;
+  }
+  .corner button {
+    appearance: none;
+    background: none;
+    border: 0;
+    margin: 0;
+    padding: 0;
+    font: inherit;
+    color: rgba(243, 236, 228, 0.55);
+    cursor: inherit;
+    position: relative;
+  }
+  .corner button::after {
+    content: '';
+    position: absolute;
+    inset: -0.55rem -0.25rem;
+  }
+  .corner button:hover,
+  .corner button:focus-visible {
+    color: #f3ece4;
+  }
+  .corner button:focus-visible {
+    outline: 1px solid currentColor;
+    outline-offset: 6px;
+  }
+  .corner button[hidden] {
+    display: none !important;
+  }
+
+  /* Bottom-right, opposite Back. The current tool is the one you can read. */
+  .tools {
+    position: fixed;
+    z-index: 100;
+    right: 0;
+    bottom: 0;
+    margin: 0;
+    padding: clamp(1.1rem, 3vw, 1.8rem) var(--pad-x);
+    display: flex;
+    gap: 0.15rem;
+    font-family: var(--font-display, system-ui, sans-serif);
+    font-weight: 500;
+    font-size: 0.78rem;
+    letter-spacing: 0.01em;
+    line-height: 1;
+  }
+  .tools button {
+    appearance: none;
+    background: none;
+    border: 0;
+    margin: 0;
+    padding: 0.55rem 0.35rem;
+    font: inherit;
+    color: rgba(243, 236, 228, 0.32);
+    cursor: inherit;
+  }
+  .tools button[aria-pressed='true'],
+  .tools button[data-armed='true'] {
+    color: rgba(243, 236, 228, 0.78);
+  }
+  .tools button:focus-visible {
+    outline: 1px solid currentColor;
+    outline-offset: 3px;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    /* Drift and dissolve are in the script, gated on this same query.
+       Nothing here moves. A pixel is on or it is off. */
+  }
+</style>
