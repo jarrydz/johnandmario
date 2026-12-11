@@ -5,22 +5,26 @@ import ExperienceFrame from '../layouts/ExperienceFrame.astro';
 /**
  * "What I create, I remember. What I consume, I forget." — Naval Ravikant
  *
- * An 84×48 screen, the size of a Nokia 5110: one bitmap, two tones, scaled
- * up by whole pixels so the squares stay crisp. Shapes, marquees, and little
- * sprites drift across it on their own. Leave them and they go out one pixel
- * at a time, and nothing of them remains. A pixel you draw stays. It is saved
- * on this device.
+ * The page is the screen. Square pixels cover the viewport edge to edge,
+ * about 48 of them on the short side, so a phone and a desk stay equally
+ * chunky and nothing sits in a frame. Off pixels are the page colour.
  *
- * A link can carry the bitmap to someone else (bit-packed or run-length
- * encoded, whichever is shorter, then base64url, in the hash — nothing is
- * sent to a server). Opening that link shows their drawing and leaves yours
- * where it is until you choose Keep. Mine returns to what this device saved.
+ * Suns, leaves, flowers, snow, icicles, a bird, a butterfly. One or two at
+ * a time. They drift, sway, open, drip, and if you only watch they go out
+ * pixel by pixel. A pixel you draw stays. It is saved on this device, and a
+ * resize keeps it: the saved bitmap is centred on the new grid, scaled by
+ * whole pixels when it fits.
+ *
+ * A link carries that bitmap and its width and height (bit-packed or
+ * run-length encoded, whichever is shorter, then base64url, in the hash).
+ * Opening it draws their picture in the middle of this screen and leaves
+ * yours where it is until you choose Keep.
  *
  * The quote is not a caption. It stays in the document as visually hidden
  * text, and the stage's accessible name credits Naval Ravikant.
  *
- * Drift runs only when the viewer has not asked for reduced motion. Under
- * prefers-reduced-motion the patterns hold still, and a pixel goes out only
+ * Motion runs only when the viewer has not asked for reduced motion. Under
+ * prefers-reduced-motion the visitors hold still, and a pixel goes out only
  * now and then.
  */
 
@@ -31,9 +35,6 @@ interface Props {
 const { quote } = Astro.props;
 const { attribution } = quote.data;
 const body = (quote.body ?? '').replace(/\s+/g, ' ').trim();
-
-const W = 84;
-const H = 48;
 ---
 
 <ExperienceFrame quote={quote} backdrop="#141311">
@@ -49,24 +50,20 @@ const H = 48;
       }
     </blockquote>
 
+    <canvas
+      class="screen"
+      width="48"
+      height="48"
+      tabindex="0"
+      draggable="false"
+      aria-label="Drawing screen. Arrow keys move. Space draws or erases."
+      data-screen-canvas></canvas>
+
     <nav class="tools needs-js" aria-label="Tools" data-tools>
       <button type="button" data-tool="draw" aria-pressed="true" aria-label="Draw">Draw</button>
-      <button type="button" data-tool="erase" aria-pressed="false" aria-label="Erase">
-        Erase
-      </button>
+      <button type="button" data-tool="erase" aria-pressed="false" aria-label="Erase">Erase</button>
       <button type="button" data-clear aria-label="Clear drawing">Clear</button>
     </nav>
-
-    <div class="composition" data-fit>
-      <canvas
-        class="screen"
-        width={W}
-        height={H}
-        tabindex="0"
-        draggable="false"
-        aria-label="Drawing screen, 84 by 48 pixels. Arrow keys move. Space draws or erases."
-        data-screen-canvas></canvas>
-    </div>
 
     <div class="corner needs-js" data-corner>
       <button type="button" data-mine hidden aria-label="My drawing">Mine</button>
@@ -86,7 +83,6 @@ const H = 48;
         if (!stage) return;
 
         var canvas = stage.querySelector('[data-screen-canvas]');
-        var fitEl = stage.querySelector('[data-fit]');
         var tools = stage.querySelector('[data-tools]');
         var drawBtn = stage.querySelector('[data-tool="draw"]');
         var eraseBtn = stage.querySelector('[data-tool="erase"]');
@@ -95,38 +91,43 @@ const H = 48;
         var mineBtn = stage.querySelector('[data-mine]');
         var keepBtn = stage.querySelector('[data-keep]');
         var statusEl = stage.querySelector('[data-status]');
-        if (!canvas || !fitEl || !drawBtn || !eraseBtn || !clearBtn || !shareBtn) return;
+        if (!canvas || !drawBtn || !eraseBtn || !clearBtn || !shareBtn) return;
 
         var ctx = canvas.getContext('2d');
         if (!ctx) return;
+        ctx.imageSmoothingEnabled = false;
 
-        // Nokia 5110. 84×48 = 4032 bits = 504 bytes, so the packed form
-        // divides cleanly by three and base64 needs no padding.
-        var W = canvas.width;
-        var H = canvas.height;
-        var N = W * H;
+        var W = 0;
+        var H = 0;
+        var N = 0;
+        var cellSize = 8;
         var KEY = 'jm:naval-ravikant-what-i-create';
         var ONR = 231, ONG = 224, ONB = 212;
-        var OFFR = 46, OFFG = 41, OFFB = 36;
+        var OFFR = 20, OFFG = 19, OFFB = 17;
 
-        var created = new Uint8Array(N);
-        var consumed = new Uint8Array(N);
-        var stored = new Uint8Array(N);
-        var image = ctx.createImageData(W, H);
-        ctx.imageSmoothingEnabled = false;
+        var created = new Uint8Array(0);
+        var consumed = new Uint8Array(0);
+        var image = null;
+        var ownDoc = null;
+        var giftDoc = null;
+        var viewCommitted = false;
+        var giftDirty = false;
+        var viewingGift = false;
 
         var tool = 'draw';
         var strokeVal = 1;
-        var viewingGift = false;
-        var cursor = { x: (W / 2) | 0, y: (H / 2) | 0 };
+        var cursor = { x: 0, y: 0 };
         var cursorBlink = true;
-        var scaleNow = 0;
         var entities = [];
+        var kindCursor = 0;
+        var seeded = false;
         var lastCell = null;
         var activePointer = null;
+        var pendingResize = false;
         var saveTimer = 0;
         var clearTimer = 0;
         var copiedTimer = 0;
+        var resizeTimer = 0;
         var raf = 0;
         var lastT = 0;
         var spawnAcc = 0;
@@ -134,50 +135,6 @@ const H = 48;
 
         var motion = window.matchMedia('(prefers-reduced-motion: reduce)');
         var reduce = motion.matches;
-
-        function packBits(bits) {
-          var out = new Uint8Array(N >> 3);
-          for (var i = 0; i < N; i++) {
-            if (bits[i]) out[i >> 3] |= 128 >> (i & 7);
-          }
-          return out;
-        }
-
-        function unpackBits(bytes) {
-          if (!bytes || bytes.length !== (N >> 3)) return null;
-          var bits = new Uint8Array(N);
-          for (var i = 0; i < N; i++) bits[i] = (bytes[i >> 3] >> (7 - (i & 7))) & 1;
-          return bits;
-        }
-
-        // High bit is the tone, low seven bits are length−1 (1–128 pixels).
-        function rleEncode(bits) {
-          var runs = [];
-          var i = 0;
-          while (i < N) {
-            var color = bits[i] ? 1 : 0;
-            var len = 1;
-            while (i + len < N && len < 128 && (bits[i + len] ? 1 : 0) === color) len++;
-            runs.push((color << 7) | (len - 1));
-            i += len;
-          }
-          return new Uint8Array(runs);
-        }
-
-        function rleDecode(bytes) {
-          var bits = new Uint8Array(N);
-          var i = 0;
-          for (var r = 0; r < bytes.length; r++) {
-            var color = bytes[r] >> 7;
-            var len = (bytes[r] & 127) + 1;
-            for (var k = 0; k < len; k++) {
-              if (i >= N) return null;
-              bits[i++] = color;
-            }
-          }
-          if (i !== N) return null;
-          return bits;
-        }
 
         function b64urlEncode(bytes) {
           var bin = '';
@@ -196,31 +153,128 @@ const H = 48;
           return out;
         }
 
-        function pack(bits) {
-          var raw = b64urlEncode(packBits(bits));
-          var runs = b64urlEncode(rleEncode(bits));
-          return runs.length < raw.length ? 'r' + runs : 'b' + raw;
+        function packBits(bits, n) {
+          var out = new Uint8Array((n + 7) >> 3);
+          for (var i = 0; i < n; i++) if (bits[i]) out[i >> 3] |= 128 >> (i & 7);
+          return out;
+        }
+
+        function unpackBits(bytes, n) {
+          if (!bytes || bytes.length !== ((n + 7) >> 3)) return null;
+          var bits = new Uint8Array(n);
+          for (var i = 0; i < n; i++) bits[i] = (bytes[i >> 3] >> (7 - (i & 7))) & 1;
+          return bits;
+        }
+
+        function rleEncode(bits, n) {
+          var runs = [];
+          var i = 0;
+          while (i < n) {
+            var color = bits[i] ? 1 : 0;
+            var len = 1;
+            while (i + len < n && len < 128 && (bits[i + len] ? 1 : 0) === color) len++;
+            runs.push((color << 7) | (len - 1));
+            i += len;
+          }
+          return new Uint8Array(runs);
+        }
+
+        function rleDecode(bytes, n) {
+          var bits = new Uint8Array(n);
+          var i = 0;
+          for (var r = 0; r < bytes.length; r++) {
+            var color = bytes[r] >> 7;
+            var len = (bytes[r] & 127) + 1;
+            for (var k = 0; k < len; k++) {
+              if (i >= n) return null;
+              bits[i++] = color;
+            }
+          }
+          if (i !== n) return null;
+          return bits;
+        }
+
+        function packDoc(bits, w, h) {
+          var n = w * h;
+          var raw = b64urlEncode(packBits(bits, n));
+          var runs = b64urlEncode(rleEncode(bits, n));
+          return 'd' + w + 'x' + h + '.' + (runs.length < raw.length ? 'r' + runs : 'b' + raw);
         }
 
         function unpack(payload) {
           if (!payload || payload.length < 2) return null;
-          var kind = payload.charAt(0);
-          var bytes = b64urlDecode(payload.slice(1));
+          var w = 0;
+          var h = 0;
+          var body = '';
+          var m = /^d(\d+)x(\d+)\.([br].+)$/.exec(payload);
+          if (m) {
+            w = +m[1];
+            h = +m[2];
+            body = m[3];
+          } else if (payload.charAt(0) === 'b' || payload.charAt(0) === 'r') {
+            w = 84;
+            h = 48;
+            body = payload;
+          } else return null;
+          if (w < 1 || h < 1 || w > 400 || h > 400) return null;
+          var n = w * h;
+          if (n > 80000) return null;
+          var bytes = b64urlDecode(body.slice(1));
           if (!bytes) return null;
-          if (kind === 'b') return unpackBits(bytes);
-          if (kind === 'r') return rleDecode(bytes);
-          return null;
+          var bits = body.charAt(0) === 'b' ? unpackBits(bytes, n) : rleDecode(bytes, n);
+          if (!bits) return null;
+          return { w: w, h: h, bits: bits };
         }
 
-        function same(a, b) {
+        function sameBits(a, b) {
           if (!a || !b || a.length !== b.length) return false;
-          for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+          for (var i = 0; i < a.length; i++) if ((a[i] ? 1 : 0) !== (b[i] ? 1 : 0)) return false;
           return true;
         }
 
+        function sameDoc(a, b) {
+          return !!(a && b && a.w === b.w && a.h === b.h && sameBits(a.bits, b.bits));
+        }
+
         function anyOn(bits) {
+          if (!bits) return false;
           for (var i = 0; i < bits.length; i++) if (bits[i]) return true;
           return false;
+        }
+
+        // Centre the source on the destination. Scale up by whole pixels when
+        // the picture fits; otherwise keep 1:1 and crop the overflow.
+        function blit(src, sw, sh, dst, dw, dh) {
+          if (!src || sw < 1 || sh < 1 || dw < 1 || dh < 1) return;
+          if (sw === dw && sh === dh && src.length >= dw * dh) {
+            dst.set(src.subarray(0, dw * dh));
+            return;
+          }
+          var s = Math.floor(Math.min(dw / sw, dh / sh));
+          if (s < 1) s = 1;
+          var ox = (dw - sw * s) / 2 | 0;
+          var oy = (dh - sh * s) / 2 | 0;
+          for (var y = 0; y < sh; y++) {
+            for (var x = 0; x < sw; x++) {
+              if (!src[y * sw + x]) continue;
+              var x0 = ox + x * s;
+              var y0 = oy + y * s;
+              for (var dy = 0; dy < s; dy++) {
+                var yy = y0 + dy;
+                if (yy < 0 || yy >= dh) continue;
+                var row = yy * dw;
+                for (var dx = 0; dx < s; dx++) {
+                  var xx = x0 + dx;
+                  if (xx < 0 || xx >= dw) continue;
+                  dst[row + xx] = 1;
+                }
+              }
+            }
+          }
+        }
+
+        function snapshot() {
+          return { w: W, h: H, bits: new Uint8Array(created) };
         }
 
         function say(text) {
@@ -236,31 +290,51 @@ const H = 48;
           if (keepBtn) keepBtn.hidden = !viewingGift || !anyOn(created);
         }
 
-        function writeStored() {
+        function label() {
+          canvas.setAttribute(
+            'aria-label',
+            'Drawing screen, ' + W + ' by ' + H + ' pixels. Arrow keys move. Space draws or erases.',
+          );
+        }
+
+        function persistOwn() {
           try {
-            if (!anyOn(created)) localStorage.removeItem(KEY);
-            else localStorage.setItem(KEY, pack(created));
+            if (!ownDoc || !anyOn(ownDoc.bits)) localStorage.removeItem(KEY);
+            else localStorage.setItem(KEY, packDoc(ownDoc.bits, ownDoc.w, ownDoc.h));
           } catch (e) {
             return false;
           }
-          stored.set(created);
           return true;
+        }
+
+        function commitView() {
+          if (!anyOn(created)) {
+            ownDoc = null;
+            viewCommitted = false;
+          } else {
+            ownDoc = snapshot();
+            viewCommitted = false;
+          }
+          return persistOwn();
         }
 
         function scheduleSave() {
           updateChrome();
           if (viewingGift) return;
           window.clearTimeout(saveTimer);
-          saveTimer = window.setTimeout(writeStored, 180);
+          saveTimer = window.setTimeout(commitView, 180);
         }
 
-        function loadStored() {
+        function loadOwn() {
           try {
             var raw = localStorage.getItem(KEY);
-            if (!raw) return;
-            var bits = unpack(raw);
-            if (bits) stored.set(bits);
-          } catch (e) { /* private mode, or an older value */ }
+            if (!raw) return null;
+            var doc = unpack(raw);
+            if (!doc || !anyOn(doc.bits)) return null;
+            return doc;
+          } catch (e) {
+            return null;
+          }
         }
 
         function readHash() {
@@ -271,119 +345,39 @@ const H = 48;
           return unpack(h);
         }
 
-        // A full load has the hash before this runs. Opening the link while
-        // this page is already up only fires hashchange, and a redirect can
-        // put the hash back after parse. The saved drawing stays put until Keep.
+        function project(doc) {
+          created.fill(0);
+          if (doc) blit(doc.bits, doc.w, doc.h, created, W, H);
+        }
+
         var sawHash = false;
         function showHash() {
           var gift = readHash();
-          if (!gift || same(gift, stored)) return false;
-          created.set(gift);
+          if (!gift || !anyOn(gift.bits) || sameDoc(gift, ownDoc)) return false;
+          giftDoc = gift;
           viewingGift = true;
+          giftDirty = false;
+          project(giftDoc);
           updateChrome();
           disarmClear();
           render();
           return true;
         }
 
-        function glyph(rows) {
-          var cells = [];
-          for (var y = 0; y < rows.length; y++) {
-            var row = rows[y];
-            for (var x = 0; x < row.length; x++) {
-              if (row.charAt(x) === '#') cells.push({ x: x, y: y });
-            }
-          }
-          return cells;
+        function planGrid(vw, vh) {
+          var shortSide = vw < vh ? vw : vh;
+          var cell = Math.floor(shortSide / 48);
+          if (cell < 4) cell = 4;
+          var cols = Math.ceil(vw / cell);
+          var rows = Math.ceil(vh / cell);
+          if (cols < 8) cols = 8;
+          if (rows < 8) rows = 8;
+          if (cols > 240) cols = 240;
+          if (rows > 240) rows = 240;
+          return { cell: cell, cols: cols, rows: rows };
         }
 
-        function circle(r) {
-          var cells = [];
-          var seen = {};
-          function add(x, y) {
-            var k = x + ',' + y;
-            if (seen[k]) return;
-            seen[k] = 1;
-            cells.push({ x: x, y: y });
-          }
-          var x = r, y = 0, d = 1 - r;
-          while (x >= y) {
-            add(x, y); add(y, x); add(-x, y); add(-y, x);
-            add(-x, -y); add(-y, -x); add(x, -y); add(y, -x);
-            y++;
-            if (d < 0) d += 2 * y + 1;
-            else { x--; d += 2 * (y - x) + 1; }
-          }
-          return cells;
-        }
-
-        function rect(w, h) {
-          var cells = [];
-          for (var y = 0; y < h; y++) {
-            for (var x = 0; x < w; x++) {
-              if (x === 0 || y === 0 || x === w - 1 || y === h - 1) cells.push({ x: x, y: y });
-            }
-          }
-          return cells;
-        }
-
-        function diamond(r) {
-          var cells = [];
-          for (var y = -r; y <= r; y++) {
-            var span = r - Math.abs(y);
-            cells.push({ x: -span, y: y });
-            if (span) cells.push({ x: span, y: y });
-          }
-          return cells;
-        }
-
-        function sine(len, amp) {
-          var cells = [];
-          var seen = {};
-          for (var i = 0; i < len; i++) {
-            var y = Math.round(Math.sin(i * 0.5) * amp);
-            for (var t = 0; t < 2; t++) {
-              var k = i + ',' + (y + t);
-              if (seen[k]) continue;
-              seen[k] = 1;
-              cells.push({ x: i, y: y + t });
-            }
-          }
-          return cells;
-        }
-
-        function repeatGlyph(rows, count, gap) {
-          var g = glyph(rows);
-          var w = 0;
-          for (var i = 0; i < rows.length; i++) if (rows[i].length > w) w = rows[i].length;
-          var cells = [];
-          var step = w + gap;
-          for (var n = 0; n < count; n++) {
-            for (var c = 0; c < g.length; c++) cells.push({ x: g[c].x + n * step, y: g[c].y });
-          }
-          return cells;
-        }
-
-        var FISH = ['#  ', '####', '#  '];
-        var BIRD = [' # ', '# #', ' # ', '# #'];
-        var BOX = ['####', '#  #', '#  #', '####'];
-        var PLUS = [' # ', '###', ' # '];
-        var CHEV = ['#  ', ' # ', '  #', ' # ', '#  '];
-
-        function randomArt() {
-          var n = Math.random();
-          if (n < 0.22) return glyph([FISH, BIRD, BOX, PLUS, CHEV][(Math.random() * 5) | 0]);
-          if (n < 0.5) {
-            var k = Math.random();
-            if (k < 0.4) return circle(3 + ((Math.random() * 3) | 0));
-            if (k < 0.7) return rect(5 + ((Math.random() * 7) | 0), 4 + ((Math.random() * 4) | 0));
-            return diamond(2 + ((Math.random() * 3) | 0));
-          }
-          if (n < 0.75) return sine(26 + ((Math.random() * 24) | 0), 2 + ((Math.random() * 2) | 0));
-          return repeatGlyph([PLUS, ['##', '##'], CHEV][(Math.random() * 3) | 0], 4 + ((Math.random() * 4) | 0), 3);
-        }
-
-        function boundsOf(cells) {
+        function adopt(cells) {
           var minX = 0, maxX = 0, minY = 0, maxY = 0;
           for (var i = 0; i < cells.length; i++) {
             var c = cells[i];
@@ -392,86 +386,303 @@ const H = 48;
             if (i === 0 || c.y < minY) minY = c.y;
             if (i === 0 || c.y > maxY) maxY = c.y;
           }
-          return { minX: minX, maxX: maxX, minY: minY, maxY: maxY, w: maxX - minX + 1, h: maxY - minY + 1 };
+          var shifted = [];
+          for (var j = 0; j < cells.length; j++) {
+            var src = cells[j];
+            var cell = { x: src.x - minX, y: src.y - minY, on: 1 };
+            if (src.born) cell.born = src.born;
+            if (src.wing) cell.wing = 1;
+            shifted.push(cell);
+          }
+          return { cells: shifted, w: maxX - minX + 1, h: maxY - minY + 1 };
         }
 
-        function adopt(cells, ox, oy, vx) {
-          var b = boundsOf(cells);
-          var shifted = [];
-          for (var i = 0; i < cells.length; i++) {
-            shifted.push({ x: cells[i].x - b.minX, y: cells[i].y - b.minY, on: 1 });
+        function art(rows) {
+          var cells = [];
+          for (var y = 0; y < rows.length; y++) {
+            var row = rows[y];
+            for (var x = 0; x < row.length; x++) {
+              var ch = row.charAt(x);
+              if (ch === '.' || ch === ' ') continue;
+              var cell = { x: x, y: y };
+              if (ch === '+') cell.born = 480;
+              else if (ch === '*') cell.born = 1100;
+              else if (ch === 'w') cell.wing = 1;
+              cells.push(cell);
+            }
           }
-          return {
-            cells: shifted,
-            w: b.w,
-            h: b.h,
-            ox: ox,
-            oy: oy,
-            vx: vx,
-            age: 0,
-            hold: reduce ? 1600 : 700,
-            alive: shifted.length,
-            total: shifted.length,
-            dissolveAcc: 0,
-          };
+          return cells;
+        }
+
+        var SUN = art([
+          '......w......',
+          '......#......',
+          '..w...#...w..',
+          '...#.....#...',
+          '....#####....',
+          '...#######...',
+          'w#.#######.#w',
+          '...#######...',
+          '....#####....',
+          '...#.....#...',
+          '..w...#...w..',
+          '......#......',
+          '......w......',
+        ]);
+        var ICICLE = art([
+          '####.####.###',
+          '.##..##...##.',
+          '..#...#....#.',
+          '..#...#....#.',
+          '......#......',
+          '......#......',
+          '......#......',
+          '.......#.....',
+        ]);
+        var LEAF = art([
+          '.....#...',
+          '....##...',
+          '...####..',
+          '..#####..',
+          '...####..',
+          '....##...',
+          '.....#...',
+          '......#..',
+          '.......#.',
+        ]);
+        var LEAF_B = art([
+          '..#...#..',
+          '.#######.',
+          '#########',
+          '.#######.',
+          '..#####..',
+          '...###...',
+          '....#....',
+          '....#....',
+        ]);
+        var FLOWER = art([
+          '...*...*...',
+          '.*...+...*.',
+          '..#######..',
+          '.*#######*.',
+          '..#######..',
+          '.*...+...*.',
+          '...*...*...',
+          '.....#.....',
+          '.....#.....',
+          '.....#.....',
+        ]);
+        var SNOW = art([
+          '....#....',
+          '....#....',
+          '.#..#..#.',
+          '..#.#.#..',
+          '#########',
+          '..#.#.#..',
+          '.#..#..#.',
+          '....#....',
+          '....#....',
+        ]);
+        var SNOW_S = art([
+          '..#..',
+          '.#.#.',
+          '#####',
+          '.#.#.',
+          '..#..',
+        ]);
+        var BIRD = art([
+          '....ww...',
+          '...w##w..',
+          '..w####..',
+          '...###...',
+          '....#.#..',
+        ]);
+        var BUTTERFLY = art([
+          'w...#...w',
+          'w..###..w',
+          '...###...',
+          'w..###..w',
+          'w...#...w',
+          '..#...#..',
+        ]);
+
+        function shown(c, ent) {
+          if (!c.on) return false;
+          if (!reduce && c.born && ent.age < c.born) return false;
+          if (!reduce && c.wing && ent.flap) return false;
+          return true;
+        }
+
+        function living(ent) {
+          for (var i = 0; i < ent.cells.length; i++) if (ent.cells[i].on) return true;
+          return false;
         }
 
         function dissolveOne(ent) {
-          if (ent.alive <= 0) return;
-          var pick = (Math.random() * ent.alive) | 0;
-          for (var i = 0; i < ent.cells.length; i++) {
-            if (!ent.cells[i].on) continue;
-            if (pick === 0) {
-              ent.cells[i].on = 0;
-              ent.alive--;
-              return;
-            }
-            pick--;
-          }
+          var pool = [];
+          for (var i = 0; i < ent.cells.length; i++) if (shown(ent.cells[i], ent)) pool.push(i);
+          if (!pool.length) return;
+          ent.cells[pool[(Math.random() * pool.length) | 0]].on = 0;
         }
 
-        // Consumed pixels are stamped into their own buffer. They never
-        // write the drawing, so a pattern can pass over it and leave it.
+        function make(kind, cells, ox, oy, opt) {
+          var body = adopt(cells);
+          return {
+            kind: kind,
+            cells: body.cells,
+            w: body.w,
+            h: body.h,
+            ox: ox,
+            oy: oy,
+            vx: opt.vx || 0,
+            vy: opt.vy || 0,
+            sway: opt.sway || 0,
+            swayMs: opt.swayMs || 2200,
+            swayY: !!opt.swayY,
+            swayNowX: 0,
+            swayNowY: 0,
+            flapMs: opt.flapMs || 0,
+            flap: 0,
+            dripMs: opt.dripMs || 0,
+            lastDrip: 0,
+            drips: [],
+            age: opt.age || 0,
+            hold: opt.hold,
+            dissolveAcc: 0,
+            phase: 0,
+          };
+        }
+
+        function rand(a, b) {
+          return a + ((Math.random() * (b - a + 1)) | 0);
+        }
+
+        function build(kind, pinned) {
+          var spec = {
+            sun: SUN,
+            icicle: ICICLE,
+            leaf: Math.random() < 0.5 ? LEAF : LEAF_B,
+            flower: FLOWER,
+            snow: Math.random() < 0.45 ? SNOW_S : SNOW,
+            bird: BIRD,
+            butterfly: BUTTERFLY,
+          }[kind];
+          var b = adopt(spec);
+          var ox = 0;
+          var oy = 0;
+          var opt = { hold: reduce ? 2200 : 1600 };
+          if (kind === 'sun') {
+            oy = pinned ? (H * 0.1) | 0 : rand(0, Math.max(0, (H * 0.28) | 0));
+            ox = pinned ? (W * 0.14) | 0 : (Math.random() < 0.5 ? -b.w - 2 : W + 2);
+            opt.vx = reduce ? 0 : (ox < 0 ? 5 : -5);
+            if (pinned && !reduce) opt.vx = 4;
+            if (reduce) ox = Math.max(0, ((W - b.w) / 2) | 0);
+            opt.flapMs = 920;
+            opt.hold = 2600;
+          } else if (kind === 'icicle') {
+            ox = rand(0, Math.max(0, W - b.w));
+            oy = 0;
+            opt.dripMs = reduce ? 0 : 860;
+            opt.hold = 3200;
+          } else if (kind === 'leaf') {
+            ox = pinned ? (W * 0.62) | 0 : rand(0, Math.max(0, W - b.w));
+            oy = pinned ? (H * 0.2) | 0 : -b.h - 1;
+            opt.vx = reduce ? 0 : (Math.random() < 0.5 ? -3 : 3);
+            opt.vy = reduce ? 0 : rand(8, 13);
+            opt.sway = reduce ? 0 : rand(3, 5);
+            opt.swayMs = 1700;
+            opt.hold = 900;
+          } else if (kind === 'flower') {
+            var top = (H * 0.38) | 0;
+            var bottom = H - b.h - 2;
+            if (bottom < top) bottom = top;
+            ox = rand(0, Math.max(0, W - b.w));
+            oy = rand(top, bottom);
+            opt.hold = 1700;
+          } else if (kind === 'snow') {
+            ox = rand(0, Math.max(0, W - b.w));
+            oy = pinned ? (H * 0.16) | 0 : -b.h - rand(0, 6);
+            opt.vy = reduce ? 0 : rand(6, 11);
+            opt.sway = reduce ? 0 : 2;
+            opt.swayMs = 2400;
+            opt.hold = 1200;
+          } else if (kind === 'bird') {
+            var right = Math.random() < 0.5;
+            ox = pinned ? (W * 0.2) | 0 : (right ? -b.w - 2 : W + 2);
+            oy = rand((H * 0.2) | 0, Math.max((H * 0.2) | 0, (H * 0.55) | 0));
+            opt.vx = reduce ? 0 : (ox < W / 2 ? 14 : -14);
+            opt.sway = reduce ? 0 : 1;
+            opt.swayY = true;
+            opt.swayMs = 900;
+            opt.flapMs = 280;
+            opt.hold = 1400;
+          } else {
+            var flyRight = Math.random() < 0.5;
+            ox = pinned ? (W * 0.3) | 0 : (flyRight ? -b.w - 2 : W + 2);
+            oy = rand((H * 0.25) | 0, Math.max((H * 0.25) | 0, (H * 0.6) | 0));
+            opt.vx = reduce ? 0 : (ox < W / 2 ? 7 : -7);
+            opt.sway = reduce ? 0 : 2;
+            opt.swayY = true;
+            opt.swayMs = 1400;
+            opt.flapMs = 360;
+            opt.hold = 1500;
+          }
+          if (reduce) {
+            opt.vx = 0;
+            opt.vy = 0;
+            opt.sway = 0;
+            opt.dripMs = 0;
+            if (ox < 0) ox = 1;
+            if (oy < 0) oy = 1;
+            if (ox > W - b.w) ox = Math.max(0, W - b.w);
+            if (oy > H - b.h) oy = Math.max(0, H - b.h);
+          }
+          return make(kind, spec, ox, oy, opt);
+        }
+
+        var ORDER = ['sun', 'leaf', 'flower', 'snow', 'icicle', 'butterfly', 'bird'];
+
+        function spawnNext() {
+          var kind = ORDER[kindCursor % ORDER.length];
+          kindCursor++;
+          entities.push(build(kind, !!reduce));
+        }
+
+        function seed() {
+          if (seeded || W < 8) return;
+          seeded = true;
+          entities.push(build('sun', true));
+          entities.push(build(reduce ? 'flower' : 'leaf', true));
+          kindCursor = 2;
+        }
+
         function stamp() {
           consumed.fill(0);
           for (var e = 0; e < entities.length; e++) {
             var ent = entities[e];
-            var ox = Math.round(ent.ox);
-            var oy = Math.round(ent.oy);
+            var ox = Math.round(ent.ox + (reduce ? 0 : ent.swayNowX));
+            var oy = Math.round(ent.oy + (reduce ? 0 : ent.swayNowY));
             var cells = ent.cells;
             for (var i = 0; i < cells.length; i++) {
               var c = cells[i];
-              if (!c.on) continue;
+              if (!shown(c, ent)) continue;
               var x = ox + c.x;
               var y = oy + c.y;
               if (x < 0 || y < 0 || x >= W || y >= H) continue;
               consumed[y * W + x] = 1;
             }
+            var drips = ent.drips;
+            for (var d = 0; d < drips.length; d++) {
+              var px = Math.round(drips[d].x);
+              var py = Math.round(drips[d].y);
+              if (px < 0 || py < 0 || px >= W || py >= H) continue;
+              consumed[py * W + px] = 1;
+            }
           }
-        }
-
-        function spawnRandom() {
-          var cells = randomArt();
-          var b = boundsOf(cells);
-          var roomX = Math.max(0, W - b.w);
-          var roomY = Math.max(0, H - b.h);
-          var ox = reduce ? ((Math.random() * (roomX + 1)) | 0) : W + 1;
-          var oy = (Math.random() * (roomY + 1)) | 0;
-          var vx = reduce ? 0 : -(8 + Math.random() * 5);
-          entities.push(adopt(cells, ox, oy, vx));
-        }
-
-        function seed() {
-          if (reduce) {
-            entities.push(adopt(diamond(4), 14, 14, 0));
-            entities.push(adopt(glyph(FISH), 52, 20, 0));
-            return;
-          }
-          entities.push(adopt(diamond(3), 18, 16, -6));
-          entities.push(adopt(sine(32, 2), 38, 12, -8));
         }
 
         function render() {
+          if (!image || image.width !== W || image.height !== H) return;
           var data = image.data;
           var showCursor = false;
           try { showCursor = canvas.matches(':focus-visible'); } catch (e) { /* old engine */ }
@@ -491,23 +702,63 @@ const H = 48;
           ctx.putImageData(image, 0, 0);
         }
 
-        // Whole pixels only. A fractional CSS size would blur the bitmap
-        // even with image-rendering: pixelated.
-        function fit() {
-          var rect = fitEl.getBoundingClientRect();
-          if (rect.width < 8 || rect.height < 8) return;
-          var sx = Math.floor(rect.width / W);
-          var sy = Math.floor(rect.height / H);
-          var scale = sx < sy ? sx : sy;
-          if (scale < 1) scale = 1;
-          if (scale === scaleNow) return;
-          scaleNow = scale;
-          // The stylesheet's max-height is only a no-script fallback. Left
-          // in place it squashes the bitmap off a whole-pixel scale.
-          canvas.style.width = (W * scale) + 'px';
-          canvas.style.height = (H * scale) + 'px';
-          canvas.style.maxWidth = 'none';
-          canvas.style.maxHeight = 'none';
+        function applySize(cols, rows, cell, carry) {
+          W = cols;
+          H = rows;
+          N = W * H;
+          cellSize = cell;
+          created = new Uint8Array(N);
+          consumed = new Uint8Array(N);
+          if (cursor.x >= W) cursor.x = W - 1;
+          if (cursor.y >= H) cursor.y = H - 1;
+          if (cursor.x < 0) cursor.x = 0;
+          if (cursor.y < 0) cursor.y = 0;
+          canvas.width = W;
+          canvas.height = H;
+          canvas.style.width = (W * cellSize) + 'px';
+          canvas.style.height = (H * cellSize) + 'px';
+          image = ctx.createImageData(W, H);
+          ctx.imageSmoothingEnabled = false;
+          label();
+          if (carry) blit(carry.bits, carry.w, carry.h, created, W, H);
+          for (var i = entities.length - 1; i >= 0; i--) {
+            var ent = entities[i];
+            if (ent.oy > H + 2 || ent.ox > W + ent.w || ent.ox + ent.w < -2) entities.splice(i, 1);
+          }
+        }
+
+        function measureAndApply() {
+          if (activePointer !== null) {
+            pendingResize = true;
+            return;
+          }
+          var rect = stage.getBoundingClientRect();
+          var vw = Math.round(rect.width);
+          var vh = Math.round(rect.height);
+          if (vw < 8 || vh < 8) return;
+          var plan = planGrid(vw, vh);
+          if (plan.cols === W && plan.rows === H) {
+            if (plan.cell !== cellSize) {
+              cellSize = plan.cell;
+              canvas.style.width = (W * cellSize) + 'px';
+              canvas.style.height = (H * cellSize) + 'px';
+            }
+            return;
+          }
+          var carry = null;
+          if (W > 0 && ((viewingGift && giftDirty) || (!viewingGift && viewCommitted))) {
+            carry = snapshot();
+          }
+          var doc = viewingGift ? giftDoc : ownDoc;
+          applySize(plan.cols, plan.rows, plan.cell, carry || doc);
+          if (carry && !viewingGift) {
+            ownDoc = snapshot();
+            viewCommitted = false;
+            persistOwn();
+          }
+          if (!seeded) seed();
+          stamp();
+          render();
         }
 
         function step(dt) {
@@ -515,32 +766,78 @@ const H = 48;
           for (var i = entities.length - 1; i >= 0; i--) {
             var ent = entities[i];
             ent.age += dt;
-            if (!reduce && ent.vx) {
-              var prev = Math.round(ent.ox);
-              ent.ox += ent.vx * dt / 1000;
-              if (Math.round(ent.ox) !== prev) dirty = true;
+            if (!reduce) {
+              var px = Math.round(ent.ox + ent.swayNowX);
+              var py = Math.round(ent.oy + ent.swayNowY);
+              if (ent.vx) ent.ox += ent.vx * dt / 1000;
+              if (ent.vy) ent.oy += ent.vy * dt / 1000;
+              if (ent.sway) {
+                var wave = Math.sin((ent.age / ent.swayMs) * 6.283185) * ent.sway;
+                if (ent.swayY) ent.swayNowY = wave;
+                else ent.swayNowX = wave;
+              }
+              if (Math.round(ent.ox + ent.swayNowX) !== px || Math.round(ent.oy + ent.swayNowY) !== py) dirty = true;
+              if (ent.flapMs) {
+                var flap = (Math.floor(ent.age / ent.flapMs) & 1);
+                if (flap !== ent.flap) {
+                  ent.flap = flap;
+                  dirty = true;
+                }
+              }
+              if (ent.dripMs && ent.age - ent.lastDrip >= ent.dripMs && ent.drips.length < 4) {
+                ent.lastDrip = ent.age;
+                var tip = null;
+                for (var t = 0; t < ent.cells.length; t++) {
+                  var tc = ent.cells[t];
+                  if (!shown(tc, ent)) continue;
+                  if (!tip || tc.y > tip.y) tip = tc;
+                }
+                if (tip) {
+                  ent.drips.push({
+                    x: Math.round(ent.ox + ent.swayNowX) + tip.x,
+                    y: Math.round(ent.oy + ent.swayNowY) + tip.y + 1,
+                  });
+                  dirty = true;
+                }
+              }
+              for (var d = ent.drips.length - 1; d >= 0; d--) {
+                ent.drips[d].y += 20 * dt / 1000;
+                dirty = true;
+                if (ent.drips[d].y > H) ent.drips.splice(d, 1);
+              }
+              var phase = ent.age >= 1100 ? 2 : ent.age >= 480 ? 1 : 0;
+              if (phase !== ent.phase) {
+                ent.phase = phase;
+                dirty = true;
+              }
             }
-            if (ent.age > ent.hold && ent.alive > 0) {
+            if (ent.age > ent.hold) {
               ent.dissolveAcc += dt;
-              var gap = reduce ? 1700 : Math.max(70, 2600 / ent.total);
+              var gap = reduce ? 1700 : Math.max(90, 3400 / ent.cells.length);
               var spins = 0;
-              while (ent.dissolveAcc >= gap && ent.alive > 0 && spins < 8) {
+              while (ent.dissolveAcc >= gap && spins < 6) {
                 ent.dissolveAcc -= gap;
                 dissolveOne(ent);
                 dirty = true;
                 spins++;
+                if (!living(ent)) break;
               }
             }
-            if (ent.alive <= 0 || ent.ox + ent.w < 0) {
+            var gone = !living(ent) && (!ent.drips.length || reduce);
+            if (!gone && ent.vy > 0 && ent.oy > H) gone = true;
+            if (!gone && ent.vx > 0 && ent.ox > W + 2) gone = true;
+            if (!gone && ent.vx < 0 && ent.ox + ent.w < -2) gone = true;
+            if (gone) {
               entities.splice(i, 1);
               dirty = true;
             }
           }
           if (entities.length < 2) {
             spawnAcc += dt;
-            if (spawnAcc >= (reduce ? 9000 : 1500)) {
+            var wait = reduce ? 9000 : 2200;
+            if (spawnAcc >= wait) {
               spawnAcc = 0;
-              spawnRandom();
+              spawnNext();
               dirty = true;
             }
           } else {
@@ -578,6 +875,8 @@ const H = 48;
           var i = y * W + x;
           if (created[i] === strokeVal) return false;
           created[i] = strokeVal;
+          if (viewingGift) giftDirty = true;
+          else viewCommitted = true;
           return true;
         }
 
@@ -632,12 +931,15 @@ const H = 48;
 
         function finishStroke() {
           lastCell = null;
-          if (viewingGift) {
-            updateChrome();
-            return;
+          if (viewingGift) updateChrome();
+          else {
+            window.clearTimeout(saveTimer);
+            commitView();
           }
-          window.clearTimeout(saveTimer);
-          writeStored();
+          if (pendingResize) {
+            pendingResize = false;
+            measureAndApply();
+          }
         }
 
         function disarmClear() {
@@ -653,24 +955,36 @@ const H = 48;
           disarmClear();
           render();
           if (viewingGift) {
+            giftDirty = true;
             updateChrome();
             say('Cleared');
             return;
           }
           window.clearTimeout(saveTimer);
-          writeStored();
+          ownDoc = null;
+          viewCommitted = false;
+          persistOwn();
           say('Cleared');
         }
 
         function leaveGift(message) {
           viewingGift = false;
-          if (location.hash) {
-            history.replaceState(null, '', location.pathname + location.search);
-          }
+          giftDoc = null;
+          giftDirty = false;
+          if (location.hash) history.replaceState(null, '', location.pathname + location.search);
           updateChrome();
           disarmClear();
           render();
           if (message) say(message);
+        }
+
+        function shareDoc() {
+          if (viewingGift) {
+            if (!giftDirty && giftDoc) return giftDoc;
+            return snapshot();
+          }
+          if (!viewCommitted && ownDoc) return ownDoc;
+          return snapshot();
         }
 
         canvas.addEventListener('pointerdown', function (e) {
@@ -796,10 +1110,10 @@ const H = 48;
         }
 
         shareBtn.addEventListener('click', function () {
-          var url = location.origin + location.pathname + location.search + '#' + pack(created);
-          var data = { url: url };
+          var doc = shareDoc();
+          var url = location.origin + location.pathname + location.search + '#' + packDoc(doc.bits, doc.w, doc.h);
           if (navigator.share) {
-            navigator.share(data).then(function () { /* the sheet confirmed it */ }, function (err) {
+            navigator.share({ url: url }).then(function () { /* the sheet confirmed it */ }, function (err) {
               if (err && err.name === 'AbortError') return;
               copyUrl(url);
             });
@@ -810,7 +1124,8 @@ const H = 48;
 
         if (mineBtn) {
           mineBtn.addEventListener('click', function () {
-            created.set(stored);
+            project(ownDoc);
+            viewCommitted = false;
             leaveGift('Your drawing');
           });
         }
@@ -818,11 +1133,14 @@ const H = 48;
         if (keepBtn) {
           keepBtn.addEventListener('click', function () {
             if (!anyOn(created)) {
-              created.set(stored);
+              project(ownDoc);
+              viewCommitted = false;
               leaveGift('Your drawing');
               return;
             }
-            if (!writeStored()) {
+            ownDoc = snapshot();
+            viewCommitted = false;
+            if (!persistOwn()) {
               say('Could not save');
               return;
             }
@@ -836,20 +1154,29 @@ const H = 48;
             var ent = entities[i];
             if (reduce) {
               ent.vx = 0;
+              ent.vy = 0;
+              ent.sway = 0;
+              ent.swayNowX = 0;
+              ent.swayNowY = 0;
+              ent.dripMs = 0;
+              ent.drips = [];
+              ent.flap = 0;
+              if (ent.ox < 0) ent.ox = 0;
+              if (ent.oy < 0) ent.oy = 0;
               if (ent.ox > W - ent.w) ent.ox = Math.max(0, W - ent.w);
-              if (ent.ox + ent.w < 1) ent.ox = 0;
-            } else if (!ent.vx) {
-              ent.vx = -(8 + Math.random() * 5);
+              if (ent.oy > H - ent.h) ent.oy = Math.max(0, H - ent.h);
             }
           }
           stamp();
           render();
         });
 
-        if (window.ResizeObserver) {
-          new ResizeObserver(function () { fit(); }).observe(fitEl);
+        function queueResize() {
+          window.clearTimeout(resizeTimer);
+          resizeTimer = window.setTimeout(measureAndApply, 80);
         }
-        window.addEventListener('resize', fit);
+        window.addEventListener('resize', queueResize);
+        if (window.visualViewport) window.visualViewport.addEventListener('resize', queueResize);
 
         document.addEventListener('visibilitychange', function () {
           if (document.hidden) {
@@ -861,20 +1188,18 @@ const H = 48;
           if (!raf) raf = window.requestAnimationFrame(frame);
         });
 
-        loadStored();
-        created.set(stored);
-        // Same bits as what this device already kept: it is not someone else's.
+        ownDoc = loadOwn();
+        measureAndApply();
         if (readHash()) sawHash = true;
         showHash();
         updateChrome();
         window.addEventListener('hashchange', function () {
           var gift = readHash();
-          if (!gift || same(gift, stored)) {
+          if (!gift || !anyOn(gift.bits) || sameDoc(gift, ownDoc)) {
             if (!viewingGift) return;
-            created.set(stored);
-            viewingGift = false;
-            updateChrome();
-            render();
+            project(ownDoc);
+            viewCommitted = false;
+            leaveGift('');
             return;
           }
           sawHash = true;
@@ -884,15 +1209,13 @@ const H = 48;
           if (sawHash) return;
           if (showHash()) sawHash = true;
         });
-        seed();
-        stamp();
-        fit();
-        if (!scaleNow) {
+        if (!W) {
           window.requestAnimationFrame(function () {
-            fit();
-            if (!scaleNow) window.setTimeout(fit, 60);
+            measureAndApply();
+            if (!W) window.setTimeout(measureAndApply, 60);
           });
         }
+        stamp();
         render();
         raf = window.requestAnimationFrame(frame);
       })();
@@ -902,38 +1225,20 @@ const H = 48;
 
 <style>
   .stage {
-    /* Fill the frame's content box. Body padding is the safe-area inset, and
-       the frame's box-sizing is border-box, so this is exactly the viewport. */
-    height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-    display: grid;
-    place-items: center;
-    box-sizing: border-box;
+    position: fixed;
+    inset: 0;
     overflow: hidden;
     background: #141311;
     color: #ede4dd;
-    /* Share sits top-right, the tools bottom-right, Back bottom-left.
-       This padding is their full box, so the screen never sits under them. */
-    padding:
-      calc(2 * clamp(1.1rem, 3vw, 1.8rem) + 0.35rem)
-      clamp(0.65rem, 1.8vw, 1.15rem)
-      calc(2 * clamp(1.1rem, 3vw, 1.8rem) + 0.45rem);
-  }
-
-  .composition {
-    width: 100%;
-    height: 100%;
-    min-height: 0;
-    display: grid;
-    place-items: center;
+    touch-action: none;
   }
 
   .screen {
+    position: absolute;
+    top: 0;
+    left: 0;
     display: block;
-    width: min(100%, calc((100dvh - 9rem) * 84 / 48));
-    max-height: calc(100dvh - 9rem);
-    height: auto;
-    aspect-ratio: 84 / 48;
-    background: #2e2924;
+    background: #141311;
     image-rendering: -moz-crisp-edges;
     image-rendering: -webkit-optimize-contrast;
     image-rendering: pixelated;
@@ -941,11 +1246,12 @@ const H = 48;
     user-select: none;
     -webkit-user-select: none;
     -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
     cursor: inherit;
   }
   .screen:focus-visible {
-    outline: 1px solid rgba(243, 236, 228, 0.55);
-    outline-offset: 6px;
+    outline: 1px solid rgba(243, 236, 228, 0.45);
+    outline-offset: -8px;
   }
 
   .sr-quote,
@@ -963,8 +1269,6 @@ const H = 48;
     margin: 0;
   }
 
-  /* Top-right, the other corner from Back. Same type and inset as the
-     clock on the day grid. */
   .corner {
     position: fixed;
     z-index: 100;
@@ -1012,7 +1316,6 @@ const H = 48;
     display: none !important;
   }
 
-  /* Bottom-right, opposite Back. The current tool is the one you can read. */
   .tools {
     position: fixed;
     z-index: 100;
@@ -1048,7 +1351,7 @@ const H = 48;
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    /* Drift and dissolve are in the script, gated on this same query.
-       Nothing here moves. A pixel is on or it is off. */
+    /* Drift, sway, drip, bloom, and dissolve run in the script, and only
+       when this matches. A pixel is on or it is off. */
   }
 </style>
