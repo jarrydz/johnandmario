@@ -2,7 +2,8 @@
 import { ClientRouter } from 'astro:transitions';
 
 /**
- * Soft navigation for the Play → Just listen handoff only.
+ * Soft navigation for Play experiences that carry an AudioContext across
+ * the card tap (Just listen, ukiyo).
  *
  * The card tap is the gesture that unlocks audio. A full page load would
  * throw that AudioContext away, so this route swaps in place. fallback="swap"

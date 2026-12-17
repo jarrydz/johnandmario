@@ -5,11 +5,12 @@ import ListenRouter from '../../components/ListenRouter.astro';
 import QuoteCard from '../../components/QuoteCard.astro';
 import { withBase, quoteSlug } from '../../utils';
 
-// The listening page needs the card tap to survive as a same-document
+// Just listen and ukiyo need the card tap to survive as a same-document
 // navigation, so the AudioContext created in that gesture is still alive
-// when the speaker renders. Every other link on this page is marked
+// when the page renders. Every other link on this page is marked
 // data-astro-reload and stays a normal full load.
 const LISTEN_SLUG = 'rachel-naomi-remen-just-listen';
+const UKIYO_SLUG = 'ukiyo';
 
 const quotes = (await getCollection('quotes')).sort(
   (a, b) => b.data.date.valueOf() - a.data.date.valueOf(),
@@ -36,7 +37,7 @@ const experienceSlugs = new Set(
             <QuoteCard
               quote={quote}
               href={bespoke ? withBase(`/play/${slug}`) : undefined}
-              reload={slug !== LISTEN_SLUG}
+              reload={slug !== LISTEN_SLUG && slug !== UKIYO_SLUG}
             />
           );
         })
@@ -90,4 +91,56 @@ const experienceSlugs = new Set(
 
   bind();
   document.addEventListener('astro:page-load', bind);
+
+  const UKIYO = '/play/ukiyo';
+
+  function unlockUkiyo() {
+    const w = window as Window & {
+      webkitAudioContext?: typeof AudioContext;
+      __jmUkiyo?: { ctx: AudioContext; stop?: () => void };
+    };
+    const Ctor = window.AudioContext ?? w.webkitAudioContext;
+    if (!Ctor) return;
+    let ctx = w.__jmUkiyo?.ctx;
+    if (!ctx || ctx.state === 'closed') {
+      ctx = new Ctor();
+      w.__jmUkiyo = { ctx };
+    }
+    // Started inside the tap. Without a node here, iOS suspends the context
+    // again before the floating world schedules a tone.
+    const buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.connect(ctx.destination);
+    ctx.resume().catch(() => {
+      /* no audio device, or the browser refused — the page retries */
+    });
+    try {
+      src.start();
+    } catch {
+      /* already started */
+    }
+  }
+
+  function bindUkiyo() {
+    document.querySelectorAll('a.quote-card-link').forEach((node) => {
+      const a = node as HTMLAnchorElement;
+      let path = '';
+      try {
+        path = new URL(a.href).pathname;
+      } catch {
+        return;
+      }
+      if (!path.endsWith(UKIYO) && !path.endsWith(`${UKIYO}/`)) return;
+      if (a.dataset.ukiyoBound) return;
+      a.dataset.ukiyoBound = '1';
+      a.addEventListener('click', (e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        unlockUkiyo();
+      });
+    });
+  }
+
+  bindUkiyo();
+  document.addEventListener('astro:page-load', bindUkiyo);
 </script>
