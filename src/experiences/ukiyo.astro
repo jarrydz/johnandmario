@@ -6,19 +6,13 @@ import ExperienceFrame from '../layouts/ExperienceFrame.astro';
  * ukiyo — living in the moment, detached from the worries of life.
  * the floating world.
  *
- * The card on /play is the word alone. This page is the water at dusk:
- * a full-bleed surface with a slow current, mist, paper lanterns, and
- * petals. Touch sets a lantern down. A drag stirs the current. Holding
- * lets one gather light. "Let go" turns a typed worry into a lantern
- * that drifts off and fades. Nothing is stored or sent.
+ * The card on /play is the word alone. This page is the definition,
+ * built as a place: phrases and letters set in true 3D, sharp at the
+ * depth you occupy and veiled when they fall away. You pan, tilt, and
+ * fly through them. Silence is the sound.
  *
- * The line stays in the document as visually hidden text. Sound is
- * synthesised here (hirajōshi), unlocked by the card tap the way Just
- * listen is, and otherwise by the first gesture on the water.
- *
- * Motion runs only when the viewer has not asked for reduced motion.
- * Under prefers-reduced-motion the water holds still and things fade
- * in place.
+ * The line stays in the document as real text. Motion coasts only when
+ * the viewer has not asked for reduced motion; navigation stays.
  */
 
 interface Props {
@@ -30,1354 +24,771 @@ const body = (quote.body ?? '').replace(/\s+/g, ' ').trim();
 const gloss =
   quote.data.note ??
   'ukiyo — living in the moment, detached from the worries of life. the floating world.';
-const meaning = gloss.replace(/^ukiyo\s*[—–-]\s*/, '');
+
+type Role =
+  | 'title'
+  | 'present'
+  | 'whisper'
+  | 'monument'
+  | 'kanji'
+  | 'detached'
+  | 'worries'
+  | 'horizon'
+  | 'echo';
+
+interface Piece {
+  id: string;
+  text: string;
+  x: number;
+  y: number;
+  z: number;
+  s: number;
+  role: Role;
+}
+
+const pieces: Piece[] = [
+  { id: 'title', text: 'u k i y o', x: 0, y: -132, z: 70, s: 15, role: 'title' },
+  { id: 'living', text: 'living in the moment', x: 0, y: 12, z: 0, s: 52, role: 'present' },
+  { id: 'lang', text: 'Japanese', x: 8, y: -228, z: 210, s: 14, role: 'whisper' },
+  { id: 'phon', text: '[ u - k i - y o ]', x: -36, y: 168, z: 160, s: 15, role: 'whisper' },
+  { id: 'pos', text: '(n.)', x: 210, y: 188, z: 200, s: 15, role: 'whisper' },
+  { id: 'u', text: 'u', x: -920, y: -30, z: 980, s: 340, role: 'monument' },
+  { id: 'k', text: 'k', x: 960, y: 50, z: 1260, s: 300, role: 'monument' },
+  { id: 'i', text: 'i', x: -780, y: 420, z: 1580, s: 240, role: 'monument' },
+  { id: 'y', text: 'y', x: 880, y: -240, z: 1760, s: 270, role: 'monument' },
+  { id: 'o', text: 'o', x: 520, y: -500, z: 2080, s: 340, role: 'monument' },
+  { id: 'kanji', text: '浮世', x: -560, y: -300, z: 1500, s: 190, role: 'kanji' },
+  { id: 'detached', text: 'detached from', x: -700, y: 300, z: 2360, s: 64, role: 'detached' },
+  { id: 'worries', text: 'the worries of life', x: 620, y: 340, z: 2820, s: 42, role: 'worries' },
+  { id: 'the', text: 'the', x: -1040, y: -40, z: 3280, s: 72, role: 'horizon' },
+  { id: 'floating', text: 'floating', x: -40, y: -1180, z: 3920, s: 140, role: 'horizon' },
+  { id: 'world', text: 'world', x: 1320, y: 280, z: 3720, s: 96, role: 'horizon' },
+  { id: 'echo-moment', text: 'moment', x: 540, y: 36, z: 520, s: 17, role: 'echo' },
+  { id: 'echo-life', text: 'life', x: -480, y: -260, z: 2520, s: 16, role: 'echo' },
+  { id: 'echo-world', text: 'world', x: 180, y: 520, z: 3080, s: 18, role: 'echo' },
+];
+
+const guides = [
+  { x: -20, y: 214, z: 260, w: 380, h: 1 },
+  { x: -700, y: 20, z: 1460, w: 1, h: 200 },
+  { x: 120, y: -60, z: 2680, w: 640, h: 1 },
+  { x: 0, y: -180, z: 3600, w: 980, h: 1 },
+];
+
+const motes = [
+  { x: -180, y: -60, z: 280 },
+  { x: 90, y: 30, z: 460 },
+  { x: -40, y: 120, z: 720 },
+  { x: 220, y: -100, z: 940 },
+  { x: -260, y: 40, z: 1320 },
+  { x: 60, y: -160, z: 1600 },
+  { x: 140, y: 90, z: 1980 },
+  { x: -120, y: -30, z: 2280 },
+  { x: 300, y: 20, z: 2700 },
+  { x: -80, y: 110, z: 3100 },
+  { x: 40, y: -80, z: 3480 },
+  { x: -200, y: 60, z: 180 },
+];
+
+const decorative = new Set<Role>(['monument', 'echo']);
 ---
 
-<ExperienceFrame quote={quote} title="ukiyo" description={gloss} backdrop="#100e0c" transitions>
+<ExperienceFrame quote={quote} title="ukiyo" description={gloss} backdrop="#0e0c0b">
   <main class="stage" data-ukiyo aria-label={gloss}>
+    <script is:inline>
+      document.currentScript.parentElement.classList.add('is-on');
+    </script>
     <blockquote class="sr-quote">
-      <p><span lang="ja">{body}</span> — {meaning}</p>
+      <p><span lang="ja">{body}</span> — living in the moment, detached from the worries of life. the floating world.</p>
+      <p lang="ja">浮世</p>
+      <p>[ u - k i - y o ] · Japanese · (n.)</p>
     </blockquote>
-    <p class="sr-quote" data-live aria-live="polite"></p>
 
-    <canvas
-      class="water"
-      data-water
-      aria-hidden="true"
-      draggable="false"></canvas>
-
-    <div class="corner needs-js" data-corner>
-      <input
-        id="ukiyo-letgo"
-        class="letgo-line"
-        data-letgo-input
-        type="text"
-        hidden
-        maxlength="80"
-        enterkeyhint="done"
-        autocomplete="off"
-        autocapitalize="off"
-        spellcheck="false"
-        aria-label="A worry to let go"
-      />
-      <div class="corner-row">
-        <button
-          type="button"
-          data-letgo
-          aria-expanded="false"
-          aria-controls="ukiyo-letgo"
-          aria-label="Let go">Let go</button>
-        <button type="button" data-sound aria-pressed="true" aria-label="Silence">Silence</button>
+    <div class="view" data-view>
+      <div class="space" data-space>
+        {
+          pieces.map((p) => (
+            <button
+              type="button"
+              class:list={['piece', p.role]}
+              data-piece
+              data-role={p.role}
+              data-x={p.x}
+              data-y={p.y}
+              data-z={p.z}
+              style={`--s:${p.s}`}
+              lang={p.role === 'kanji' ? 'ja' : undefined}
+              aria-hidden={decorative.has(p.role) ? true : undefined}
+              tabindex={decorative.has(p.role) ? -1 : undefined}
+              aria-label={p.role === 'detached' || p.role === 'worries' ? p.text : undefined}
+            >
+              {p.role === 'detached'
+                ? p.text.split('').map((ch) =>
+                    ch === ' ' ? <span class="sp"> </span> : <span class="ch">{ch}</span>,
+                  )
+                : p.role === 'worries'
+                  ? p.text.split(' ').map((word, i) => (
+                      <>
+                        {i > 0 ? ' ' : null}
+                        <span class="frag">{word}</span>
+                      </>
+                    ))
+                  : p.text}
+            </button>
+          ))
+        }
+        {
+          guides.map((g) => (
+            <div
+              class="guide"
+              data-guide
+              data-x={g.x}
+              data-y={g.y}
+              data-z={g.z}
+              style={`--w:${g.w}px;--h:${g.h}px`}
+              aria-hidden="true"
+            />
+          ))
+        }
+        {
+          motes.map((m, i) => (
+            <div
+              class="mote"
+              data-mote
+              data-x={m.x}
+              data-y={m.y}
+              data-z={m.z}
+              data-i={i}
+              aria-hidden="true"
+            />
+          ))
+        }
       </div>
     </div>
-    <noscript>
-      <style>
-        .needs-js {
-          display: none !important;
-        }
-      </style>
-      <p class="still-word">{body}</p>
-    </noscript>
+    <div class="veil" aria-hidden="true"></div>
+    <button type="button" class="center" data-center>Center</button>
   </main>
 
   <script>
-    type Kind = 'touch' | 'distant' | 'letgo';
-    type PetalKind = 'seed' | 'touch';
-
-    type Lantern = {
-      x: number;
-      y: number;
-      vx: number;
-      vy: number;
-      light: number;
-      life: number;
-      age: number;
-      size: number;
-      phase: number;
-      gathering: boolean;
-      kind: Kind;
-      hue: 'warm' | 'deep';
-      words: string;
-      wordsAge: number;
-      splashed: boolean;
-      wake: number;
-    };
-
-    type Petal = {
-      x: number;
-      y: number;
-      vx: number;
-      vy: number;
-      rot: number;
-      vr: number;
-      size: number;
-      tint: string;
-      life: number;
-      age: number;
-      kind: PetalKind;
-    };
-
-    type Ripple = {
-      x: number;
-      y: number;
-      born: number;
-      dur: number;
-      strength: number;
-      rings: number;
-    };
-
-    type Impulse = { x: number; y: number; vx: number; vy: number; life: number };
-
-    type Stroke = {
-      id: number;
-      x: number;
-      y: number;
-      lx: number;
-      ly: number;
-      t: number;
-      moved: boolean;
-      lantern: Lantern | null;
-      lastRipple: number;
-      lastPetal: number;
-      lastNote: number;
-    };
-
-    type Hold = { ctx?: AudioContext; stop?: () => void };
-
-    const BOWL = [146.83, 196.0, 220.0, 233.08, 293.66];
-    const PLUCK = [392.0, 440.0, 466.16, 587.33, 783.99, 880.0];
-    const PETAL_TINTS = ['#e7bdb8', '#f0d5cc', '#f4ece4', '#d9a7a8'];
-
-    function audioWindow() {
-      return window as Window & {
-        webkitAudioContext?: typeof AudioContext;
-        __jmUkiyo?: Hold;
-        __jmUkiyoHook?: boolean;
-      };
-    }
-
-    function mount(stage: HTMLElement) {
-      if (stage.dataset.ukiyoBound === '1') return;
-      stage.dataset.ukiyoBound = '1';
-
-      const held = audioWindow();
-      held.__jmUkiyo?.stop?.();
-
-      const canvas = stage.querySelector('[data-water]');
-      const corner = stage.querySelector('[data-corner]');
-      const letGoBtn = stage.querySelector('[data-letgo]');
-      const soundBtn = stage.querySelector('[data-sound]');
-      const input = stage.querySelector('[data-letgo-input]');
-      const live = stage.querySelector('[data-live]');
-      if (
-        !(canvas instanceof HTMLCanvasElement) ||
-        !(corner instanceof HTMLElement) ||
-        !(letGoBtn instanceof HTMLButtonElement) ||
-        !(soundBtn instanceof HTMLButtonElement) ||
-        !(input instanceof HTMLInputElement) ||
-        !(live instanceof HTMLElement)
-      ) {
+    function boot() {
+      const stage = document.querySelector('[data-ukiyo]');
+      if (!(stage instanceof HTMLElement) || stage.dataset.bound === '1') return;
+      const view = stage.querySelector('[data-view]');
+      const space = stage.querySelector('[data-space]');
+      const center = stage.querySelector('[data-center]');
+      if (!(view instanceof HTMLElement) || !(space instanceof HTMLElement) || !(center instanceof HTMLButtonElement)) {
         return;
       }
+      stage.dataset.bound = '1';
 
-      const ctx2d = canvas.getContext('2d', { alpha: false });
-      if (!ctx2d) return;
-      const ctx: CanvasRenderingContext2D = ctx2d;
-
-      let alive = true;
-      let W = 0;
-      let H = 0;
-      let dpr = 1;
-      let horizon = 0;
-      let time = 0;
-      let last = 0;
-      let raf = 0;
-      let seeded = false;
-      let reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+      let reduce = motion.matches;
 
-      const lanterns: Lantern[] = [];
-      const petals: Petal[] = [];
-      const ripples: Ripple[] = [];
-      const impulses: Impulse[] = [];
-      let stroke: Stroke | null = null;
-      let spawnIn = 6;
-      let petalIn = 1.6;
-      let lastAmbientNote = -20;
+      document.documentElement.style.touchAction = 'none';
+      document.body.style.touchAction = 'none';
 
-      const stars: { x: number; y: number; a: number; r: number }[] = [];
-      for (let i = 0; i < 20; i++) {
-        stars.push({
-          x: Math.random(),
-          y: Math.random() * 0.3,
-          a: 0.12 + Math.random() * 0.4,
-          r: Math.random() < 0.86 ? 0.7 : 1.15,
-        });
+      const X0 = -1500;
+      const X1 = 1500;
+      const Y0 = -1460;
+      const Y1 = 860;
+      const Z0 = -420;
+      const Z1 = 4100;
+
+      const cam = { x: 0, y: 0, z: 0, rx: 0, ry: 0, vx: 0, vy: 0, vz: 0, vrx: 0, vry: 0 };
+      let glide: {
+        t0: number;
+        dur: number;
+        x0: number;
+        y0: number;
+        z0: number;
+        rx0: number;
+        ry0: number;
+        x: number;
+        y: number;
+        z: number;
+      } | null = null;
+
+      const pieces = [...space.querySelectorAll<HTMLElement>('[data-piece]')];
+      const guides = [...space.querySelectorAll<HTMLElement>('[data-guide]')];
+      const motes = [...space.querySelectorAll<HTMLElement>('[data-mote]')];
+      const worry = space.querySelector<HTMLElement>('[data-role="worries"]');
+      const detached = space.querySelector<HTMLElement>('[data-role="detached"]');
+      const frags = worry ? [...worry.querySelectorAll<HTMLElement>('.frag')] : [];
+      const chars = detached ? [...detached.querySelectorAll<HTMLElement>('.ch')] : [];
+      const fragDir = [
+        { x: -1, y: 0.15 },
+        { x: -0.25, y: -0.85 },
+        { x: 0.3, y: 0.75 },
+        { x: 1, y: -0.1 },
+      ];
+
+      function place(el: HTMLElement, x: number, y: number, z: number) {
+        el.style.transform = `translate3d(calc(-50% + ${x}px), calc(-50% + ${y}px), ${-z}px)`;
       }
 
-      const shimmer = document.createElement('canvas');
-      shimmer.width = 220;
-      shimmer.height = 220;
-      const sg = shimmer.getContext('2d');
-      if (sg) {
-        for (let i = 0; i < 260; i++) {
-          const x = Math.random() * 220;
-          const y = Math.random() * 220;
-          sg.fillStyle = `rgba(236, 214, 186, ${0.05 + Math.random() * 0.16})`;
-          sg.beginPath();
-          sg.arc(x, y, 0.4 + Math.random() * 1.5, 0, Math.PI * 2);
-          sg.fill();
-        }
+      for (const el of pieces) place(el, num(el, 'x'), num(el, 'y'), num(el, 'z'));
+      for (const el of guides) place(el, num(el, 'x'), num(el, 'y'), num(el, 'z'));
+      for (const el of motes) place(el, num(el, 'x'), num(el, 'y'), num(el, 'z'));
+
+      function num(el: HTMLElement, key: string) {
+        return Number(el.dataset[key] || 0);
       }
 
-      let audio: AudioContext | null = null;
-      let master: GainNode | null = null;
-      let soundWanted = true;
-      let voices = 0;
-      let lastBowl = -1;
-      let lastPluck = -1;
-      let ambient: { gain: GainNode; nodes: OscillatorNode[] } | null = null;
-      let gather: { osc: OscillatorNode; gain: GainNode } | null = null;
-
-      function depthOf(y: number) {
-        if (H <= horizon + 1) return 0.5;
-        return Math.min(1, Math.max(0, (y - horizon) / (H - horizon)));
+      function clamp(v: number, a: number, b: number) {
+        return Math.max(a, Math.min(b, v));
       }
 
-      function placeY(y: number) {
-        if (horizon <= 0) return y;
-        if (y >= horizon) return Math.min(H - 8, y);
-        const t = Math.max(0, Math.min(1, y / horizon));
-        return horizon + 18 + t * 28;
+      function applyCamera() {
+        space.style.transform = `rotateX(${cam.rx}rad) rotateY(${cam.ry}rad) translate3d(${-cam.x}px, ${-cam.y}px, ${cam.z}px)`;
       }
 
-      function ensure() {
-        const w = audioWindow();
-        const Ctor = window.AudioContext ?? w.webkitAudioContext;
-        if (!Ctor) throw new Error('no audio');
-        if (!w.__jmUkiyo) w.__jmUkiyo = {};
-        if (!audio) {
-          const existing = w.__jmUkiyo.ctx;
-          if (existing && existing.state !== 'closed') audio = existing;
-          else audio = new Ctor();
-          w.__jmUkiyo.ctx = audio;
-        }
-        w.__jmUkiyo.stop = shutdown;
-        if (master) return;
-        master = audio.createGain();
-        master.gain.value = 0.0001;
-        const low = audio.createBiquadFilter();
-        low.type = 'lowpass';
-        low.frequency.value = 2600;
-        low.Q.value = 0.4;
-        master.connect(low);
-        low.connect(audio.destination);
-      }
-
-      function setMaster(on: boolean) {
-        if (!audio || !master) return;
-        const t = audio.currentTime;
-        master.gain.cancelScheduledValues(t);
-        const now = Math.max(master.gain.value, 0.0001);
-        master.gain.setValueAtTime(now, t);
-        master.gain.exponentialRampToValueAtTime(on ? 0.9 : 0.0001, t + (on ? 0.35 : 0.28));
-      }
-
-      function startAmbient() {
-        if (!audio || !master || ambient || audio.state !== 'running') return;
-        const gain = audio.createGain();
-        gain.gain.value = 0.0001;
-        gain.connect(master);
-        const partials: [number, number][] = [
-          [293.66, 0.016],
-          [294.4, 0.009],
-          [440, 0.01],
-          [466.16, 0.0035],
-          [587.33, 0.0025],
-        ];
-        const nodes: OscillatorNode[] = [];
-        for (let i = 0; i < partials.length; i++) {
-          const osc = audio.createOscillator();
-          osc.type = 'sine';
-          osc.frequency.value = partials[i][0];
-          const g = audio.createGain();
-          g.gain.value = partials[i][1];
-          osc.connect(g);
-          g.connect(gain);
-          osc.start();
-          nodes.push(osc);
-        }
-        const t = audio.currentTime;
-        gain.gain.exponentialRampToValueAtTime(1, t + 1.8);
-        ambient = { gain, nodes };
-      }
-
-      function stopAmbient() {
-        if (!audio || !ambient) return;
-        const t = audio.currentTime;
-        const gain = ambient.gain;
-        const nodes = ambient.nodes;
-        gain.gain.cancelScheduledValues(t);
-        gain.gain.setValueAtTime(Math.max(gain.gain.value, 0.0001), t);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.4);
+      const seen = new Map<HTMLElement, string>();
+      function paintDepth(now: number) {
+        const nodes = pieces.concat(guides, motes);
         for (let i = 0; i < nodes.length; i++) {
-          try {
-            nodes[i].stop(t + 0.45);
-          } catch {
-            /* already stopped */
+          const el = nodes[i];
+          const z = num(el, 'z');
+          const depth = cam.z - z;
+          const dist = Math.abs(depth);
+          const behind = depth > 36;
+          let opacity: number;
+          let blur: number;
+          if (behind) {
+            opacity = Math.max(0, 1 - (depth - 36) / 360);
+            blur = dist > 120 ? 2 : 0;
+          } else {
+            const t = Math.min(1, dist / 1200);
+            opacity = Math.max(0.08, 1 - t * 0.92);
+            blur = dist < 380 ? 0 : dist < 900 ? 1 : 2;
+          }
+          if (el.dataset.role === 'present') {
+            const fall = Math.min(1, dist / 420);
+            opacity *= 1 - fall * 0.62;
+            if (!behind && dist > 220) blur = Math.max(blur, 1);
+          }
+          if (el.hasAttribute('data-guide')) opacity *= 0.28;
+          if (el.hasAttribute('data-mote')) opacity *= 0.55;
+          if (opacity < 0.03) opacity = 0;
+          else opacity = Math.round(opacity * 100) / 100;
+          const key = `${blur}|${opacity}`;
+          if (seen.get(el) !== key) {
+            seen.set(el, key);
+            el.style.opacity = String(opacity);
+            el.style.filter = blur > 0 && opacity > 0 ? `blur(${blur}px)` : '';
+            el.style.pointerEvents = opacity < 0.08 ? 'none' : '';
           }
         }
-        ambient = null;
-        window.setTimeout(() => {
-          try {
-            gain.disconnect();
-          } catch {
-            /* already disconnected */
+
+        const nearDet = proximity(detached);
+        if (detached) {
+          const spacing = 0.22 + nearDet * 0.72;
+          if (detached.dataset.sp !== spacing.toFixed(2)) {
+            detached.dataset.sp = spacing.toFixed(2);
+            detached.style.letterSpacing = `${spacing}em`;
           }
-        }, 700);
-      }
-
-      function wake() {
-        if (!soundWanted) return;
-        try {
-          ensure();
-        } catch {
-          return;
-        }
-        if (!audio || !master) return;
-        const pending = audio.resume();
-        setMaster(true);
-        if (audio.state === 'running') startAmbient();
-        void pending.then(() => {
-          if (!soundWanted || !audio || audio.state !== 'running') return;
-          startAmbient();
-        });
-      }
-
-      function hush() {
-        endGatherTone();
-        stopAmbient();
-        setMaster(false);
-      }
-
-      function paintSound() {
-        if (soundWanted) {
-          soundBtn.textContent = 'Silence';
-          soundBtn.setAttribute('aria-pressed', 'true');
-          soundBtn.setAttribute('aria-label', 'Silence');
-        } else {
-          soundBtn.textContent = 'Sound';
-          soundBtn.setAttribute('aria-pressed', 'false');
-          soundBtn.setAttribute('aria-label', 'Sound');
-        }
-      }
-
-      function pick(scale: number[], last: number) {
-        let i = Math.floor(Math.random() * scale.length);
-        if (i === last) i = (i + 1) % scale.length;
-        return i;
-      }
-
-      function envelope(peak: number, attack: number, decay: number, when: number) {
-        const g = audio!.createGain();
-        g.gain.setValueAtTime(0.0001, when);
-        g.gain.exponentialRampToValueAtTime(Math.max(peak, 0.0002), when + attack);
-        g.gain.exponentialRampToValueAtTime(0.0001, when + attack + decay);
-        return g;
-      }
-
-      function countVoice(node: AudioScheduledSourceNode, when: number) {
-        voices += 1;
-        node.onended = () => {
-          voices = Math.max(0, voices - 1);
-        };
-        try {
-          node.stop(when);
-        } catch {
-          voices = Math.max(0, voices - 1);
-        }
-      }
-
-      function pluck(level: number) {
-        if (!soundWanted || !audio || !master || audio.state !== 'running' || voices > 7) return;
-        const idx = pick(PLUCK, lastPluck);
-        lastPluck = idx;
-        const freq = PLUCK[idx];
-        const t = audio.currentTime + 0.012;
-        const osc = audio.createOscillator();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(freq, t);
-        osc.frequency.exponentialRampToValueAtTime(Math.max(freq * 0.55, 40), t + 0.22);
-        const g = envelope(0.07 * level, 0.008, 0.38, t);
-        osc.connect(g);
-        g.connect(master);
-        osc.start(t);
-        countVoice(osc, t + 0.46);
-
-        const tick = audio.createOscillator();
-        tick.type = 'triangle';
-        tick.frequency.setValueAtTime(freq * 2, t);
-        const tg = envelope(0.018 * level, 0.004, 0.09, t);
-        tick.connect(tg);
-        tg.connect(master);
-        tick.start(t);
-        countVoice(tick, t + 0.14);
-      }
-
-      function bowl(kind: 'tap' | 'hold' | 'release') {
-        if (!soundWanted || !audio || !master || audio.state !== 'running' || voices > 7) return;
-        const idx = pick(BOWL, lastBowl);
-        lastBowl = idx;
-        const freq = kind === 'release' ? BOWL[idx % 3] : BOWL[idx];
-        const peak = kind === 'release' ? 0.15 : kind === 'hold' ? 0.12 : 0.1;
-        const decay = kind === 'release' ? 4.6 : 3.2;
-        const t = audio.currentTime + 0.02;
-        const partials: [number, number, number][] = [
-          [freq, peak, decay],
-          [freq * 2, peak * 0.28, decay * 0.72],
-          [freq * 2.76, peak * 0.16, decay * 0.9],
-        ];
-        for (let i = 0; i < partials.length; i++) {
-          const osc = audio.createOscillator();
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(partials[i][0], t);
-          const g = envelope(partials[i][1], 0.03 + i * 0.02, partials[i][2], t);
-          osc.connect(g);
-          g.connect(master);
-          osc.start(t);
-          countVoice(osc, t + partials[i][2] + 0.08);
-        }
-      }
-
-      function beginGatherTone() {
-        if (!soundWanted || !audio || !master || gather || audio.state !== 'running') return;
-        const osc = audio.createOscillator();
-        osc.type = 'sine';
-        osc.frequency.value = 196;
-        const gain = audio.createGain();
-        gain.gain.value = 0.0001;
-        osc.connect(gain);
-        gain.connect(master);
-        osc.start();
-        gather = { osc, gain };
-      }
-
-      function updateGatherTone(light: number) {
-        if (!gather || !audio) return;
-        gather.gain.gain.setTargetAtTime(0.0001 + light * 0.04, audio.currentTime, 0.08);
-      }
-
-      function endGatherTone() {
-        if (!gather || !audio) return;
-        const t = audio.currentTime;
-        const gain = gather.gain;
-        const osc = gather.osc;
-        gain.gain.cancelScheduledValues(t);
-        gain.gain.setValueAtTime(Math.max(gain.gain.value, 0.0001), t);
-        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
-        try {
-          osc.stop(t + 0.32);
-        } catch {
-          /* already stopped */
-        }
-        gather = null;
-      }
-
-      function makeRipple(x: number, y: number, strength: number, rings: number): Ripple {
-        return {
-          x,
-          y,
-          born: time,
-          dur: reduce ? 2.8 : 2.4 + depthOf(y) * 1.1,
-          strength,
-          rings,
-        };
-      }
-
-      function makeLantern(x: number, y: number, kind: Kind, light: number): Lantern {
-        const d = depthOf(y);
-        const size = (kind === 'distant' ? 5.5 : 7.5) + d * (kind === 'distant' ? 9 : 14);
-        return {
-          x,
-          y,
-          vx: 0,
-          vy: 0,
-          light,
-          life: kind === 'letgo' ? 46 : kind === 'distant' ? 38 : 32,
-          age: 0,
-          size,
-          phase: Math.random() * Math.PI * 2,
-          gathering: false,
-          kind,
-          hue: Math.random() < 0.2 ? 'deep' : 'warm',
-          words: '',
-          wordsAge: 0,
-          splashed: false,
-          wake: time + Math.random() * 1.4,
-        };
-      }
-
-      function pushPetal(x: number, y: number, kickX: number, kickY: number, kind: PetalKind) {
-        if (petals.length > 34) petals.shift();
-        const d = depthOf(y);
-        petals.push({
-          x,
-          y,
-          vx: kickX,
-          vy: kickY,
-          rot: Math.random() * Math.PI * 2,
-          vr: (0.35 + Math.random() * 0.7) * (Math.random() < 0.5 ? -1 : 1),
-          size: 3.2 + d * 4.2 + Math.random() * 1.4,
-          tint: PETAL_TINTS[Math.floor(Math.random() * PETAL_TINTS.length)],
-          life: 18 + Math.random() * 16,
-          age: kind === 'seed' ? 1 : 0,
-          kind,
-        });
-      }
-
-      function seed() {
-        const spots: [number, number, number][] = [
-          [0.22, 0.18, 0.4],
-          [0.7, 0.36, 0.55],
-          [0.4, 0.62, 0.7],
-        ];
-        for (let i = 0; i < spots.length; i++) {
-          const y = horizon + (H - horizon) * spots[i][1];
-          const lantern = makeLantern(W * spots[i][0], y, 'distant', spots[i][2]);
-          lantern.age = 4;
-          lanterns.push(lantern);
-        }
-        for (let i = 0; i < 12; i++) {
-          const y = horizon + (H - horizon) * (0.08 + Math.random() * 0.86);
-          pushPetal(Math.random() * W, y, 0, 0, 'seed');
-        }
-      }
-
-      function flowAt(x: number, y: number) {
-        const d = depthOf(y);
-        const drift = reduce ? 0 : 1;
-        let vx = (8 + d * 22) * drift;
-        let vy = Math.sin(time * 0.22 + x * 0.004) * 3.2 * d * drift;
-        for (let i = 0; i < impulses.length; i++) {
-          const imp = impulses[i];
-          const dx = x - imp.x;
-          const dy = y - imp.y;
-          const dist = Math.hypot(dx, dy);
-          if (dist >= 160) continue;
-          const k = (1 - dist / 160) * Math.max(imp.life, 0);
-          vx += imp.vx * k * drift;
-          vy += imp.vy * k * drift;
-        }
-        return { vx, vy };
-      }
-
-      function displace(x: number, y: number) {
-        if (reduce) return { ox: 0, oy: 0 };
-        let ox = 0;
-        let oy = 0;
-        for (let i = 0; i < impulses.length; i++) {
-          const imp = impulses[i];
-          const dist = Math.hypot(x - imp.x, y - imp.y);
-          if (dist >= 170 || dist < 0.001) continue;
-          const k = (1 - dist / 170) * Math.max(imp.life, 0);
-          ox += imp.vx * k * 0.12;
-          oy += imp.vy * k * 0.12;
-        }
-        return { ox, oy };
-      }
-
-      function alphaOf(age: number, life: number, x: number, fadeIn: number) {
-        let a = 1;
-        if (age < fadeIn) a *= age / fadeIn;
-        const tail = life * 0.3;
-        if (age > life - tail) a *= Math.max(0, (life - age) / tail);
-        if (x > W * 0.78) a *= Math.max(0, 1 - (x - W * 0.78) / (W * 0.26));
-        return Math.max(0, Math.min(1, a));
-      }
-
-      function update(dt: number) {
-        for (let i = impulses.length - 1; i >= 0; i--) {
-          impulses[i].life -= dt * 0.65;
-          if (impulses[i].life <= 0) impulses.splice(i, 1);
-        }
-
-        if (stroke && !stroke.moved && !stroke.lantern && time - stroke.t > 0.34) {
-          const lantern = makeLantern(stroke.x, placeY(stroke.y), 'touch', 0.22);
-          lantern.gathering = true;
-          stroke.lantern = lantern;
-          lanterns.push(lantern);
-          beginGatherTone();
-        }
-        if (stroke && stroke.lantern && stroke.lantern.gathering) {
-          stroke.lantern.light = Math.min(1, stroke.lantern.light + dt * 0.42);
-          updateGatherTone(stroke.lantern.light);
-        }
-
-        for (let i = lanterns.length - 1; i >= 0; i--) {
-          const lantern = lanterns[i];
-          const settling = lantern.kind === 'letgo' && lantern.words !== '' && lantern.wordsAge < 2.15;
-          if (lantern.kind === 'letgo' && lantern.words !== '') {
-            lantern.wordsAge += dt;
-            const u = Math.min(1, lantern.wordsAge / 2.2);
-            lantern.light = 0.16 + u * 0.84;
-            if (!lantern.splashed && lantern.wordsAge > 0.8) {
-              lantern.splashed = true;
-              ripples.push(makeRipple(lantern.x, lantern.y, 0.72, 3));
-              pluck(0.45);
-            }
-            if (lantern.wordsAge > 2.5) lantern.words = '';
+          for (let i = 0; i < chars.length; i++) {
+            const shift = (i - (chars.length - 1) / 2) * nearDet * 7;
+            const lift = Math.sin(i * 0.9 + now * 0.0004) * nearDet * (reduce ? 0 : 5);
+            chars[i].style.transform = `translate3d(${shift}px, ${lift}px, 0)`;
           }
-          if (!lantern.gathering && !settling) {
-            const flow = flowAt(lantern.x, lantern.y);
-            lantern.vx += (flow.vx - lantern.vx) * Math.min(1, dt * 0.7);
-            lantern.vy += (flow.vy - lantern.vy) * Math.min(1, dt * 0.7);
-            lantern.x += lantern.vx * dt;
-            lantern.y += lantern.vy * dt;
-          }
-          const minY = horizon + 8;
-          if (lantern.y < minY) lantern.y = minY;
-          if (lantern.y > H - 10) lantern.y = H - 10;
-          const pauseAge = reduce && lantern.kind === 'distant';
-          if (!pauseAge) lantern.age += dt;
-          if (!reduce && !lantern.gathering && time - lantern.wake > 1.8) {
-            lantern.wake = time;
-            ripples.push(makeRipple(lantern.x, lantern.y + lantern.size * 0.8, 0.14, 1));
-          }
-          const gone = lantern.age > lantern.life || lantern.x > W + 70;
-          if (gone && !lantern.gathering) lanterns.splice(i, 1);
         }
 
-        for (let i = petals.length - 1; i >= 0; i--) {
-          const petal = petals[i];
-          const flow = flowAt(petal.x, petal.y);
-          if (!reduce) {
-            petal.vx += (flow.vx * 0.85 - petal.vx) * Math.min(1, dt * 0.8);
-            petal.vy += (flow.vy - petal.vy) * Math.min(1, dt * 0.8);
-            petal.x += petal.vx * dt;
-            petal.y += petal.vy * dt * 0.65;
-            petal.rot += petal.vr * dt;
+        const nearWor = proximity(worry);
+        if (worry) {
+          const spacing = -0.03 + nearWor * 0.26;
+          if (worry.dataset.sp !== spacing.toFixed(2)) {
+            worry.dataset.sp = spacing.toFixed(2);
+            worry.style.letterSpacing = `${spacing}em`;
+            const ink = Math.round(150 + nearWor * 90);
+            worry.style.color = `rgb(${ink + 20}, ${ink + 8}, ${ink - 6})`;
           }
-          if (!(reduce && petal.kind === 'seed')) petal.age += dt;
-          if (petal.y < horizon + 4) petal.y = horizon + 4;
-          if (petal.y > H - 6) petal.y = H - 6;
-          if (petal.age > petal.life || petal.x > W + 30) petals.splice(i, 1);
-        }
-
-        for (let i = ripples.length - 1; i >= 0; i--) {
-          if (time - ripples[i].born > ripples[i].dur) ripples.splice(i, 1);
+          for (let i = 0; i < frags.length; i++) {
+            const dir = fragDir[i] || { x: 0, y: 0 };
+            frags[i].style.transform = `translate3d(${dir.x * nearWor * 54}px, ${dir.y * nearWor * 32}px, 0)`;
+          }
         }
 
         if (!reduce) {
-          spawnIn -= dt;
-          if (spawnIn <= 0) {
-            spawnIn = 8 + Math.random() * 9;
-            if (lanterns.length < 8) {
-              const y = horizon + (H - horizon) * (0.08 + Math.random() * 0.62);
-              const lantern = makeLantern(-28, y, 'distant', 0.35 + Math.random() * 0.3);
-              lanterns.push(lantern);
-              if (time - lastAmbientNote > 12 && Math.random() < 0.5) {
-                lastAmbientNote = time;
-                pluck(0.28);
-              }
-            }
-          }
-          petalIn -= dt;
-          if (petalIn <= 0) {
-            petalIn = 1.6 + Math.random() * 2.1;
-            const y = horizon + (H - horizon) * (0.06 + Math.random() * 0.88);
-            pushPetal(-16, y, 0, 0, 'seed');
+          for (let i = 0; i < motes.length; i++) {
+            const el = motes[i];
+            const drift = Math.sin(now * 0.00025 + i * 1.3) * 16;
+            const lift = Math.cos(now * 0.0002 + i) * 8;
+            place(el, num(el, 'x') + drift, num(el, 'y') + lift, num(el, 'z'));
           }
         }
       }
 
-      function drawSky() {
-        const sky = ctx.createLinearGradient(0, 0, 0, horizon + 40);
-        sky.addColorStop(0, '#0c0b0a');
-        sky.addColorStop(0.55, '#16130f');
-        sky.addColorStop(1, '#3a2c22');
-        ctx.fillStyle = sky;
-        ctx.fillRect(0, 0, W, horizon + 40);
-
-        const mx = W * 0.7;
-        const my = H * 0.15;
-        const moon = ctx.createRadialGradient(mx, my, 0, mx, my, Math.min(W, H) * 0.22);
-        moon.addColorStop(0, 'rgba(255, 228, 196, 0.2)');
-        moon.addColorStop(0.18, 'rgba(232, 186, 140, 0.08)');
-        moon.addColorStop(1, 'rgba(232, 186, 140, 0)');
-        ctx.fillStyle = moon;
-        ctx.fillRect(0, 0, W, horizon + 80);
-
-        for (let i = 0; i < stars.length; i++) {
-          const star = stars[i];
-          const tw = reduce ? 1 : 0.72 + Math.sin(time * 0.35 + i) * 0.28;
-          ctx.globalAlpha = star.a * tw;
-          ctx.fillStyle = '#f0e2d2';
-          ctx.beginPath();
-          ctx.arc(star.x * W, star.y * horizon, star.r, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.globalAlpha = 1;
+      function proximity(el: HTMLElement | null) {
+        if (!el) return 0;
+        const dist = Math.abs(cam.z - num(el, 'z'));
+        return Math.max(0, 1 - dist / 680);
       }
 
-      function drawWater() {
-        const water = ctx.createLinearGradient(0, horizon, 0, H);
-        water.addColorStop(0, '#241c16');
-        water.addColorStop(0.18, '#14110e');
-        water.addColorStop(0.55, '#0e0c0b');
-        water.addColorStop(1, '#080706');
-        ctx.fillStyle = water;
-        ctx.fillRect(0, horizon - 1, W, H - horizon + 1);
-
-        ctx.strokeStyle = 'rgba(232, 204, 170, 0.16)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(0, horizon);
-        ctx.lineTo(W, horizon);
-        ctx.stroke();
-
-        const mx = W * 0.7;
-        ctx.save();
-        ctx.translate(mx, horizon + (H - horizon) * 0.42);
-        ctx.scale(0.55, 1);
-        const pathR = Math.min(W, H) * 0.55;
-        const path = ctx.createRadialGradient(0, 0, 0, 0, 0, pathR);
-        path.addColorStop(0, 'rgba(255, 214, 170, 0.09)');
-        path.addColorStop(0.35, 'rgba(255, 196, 140, 0.035)');
-        path.addColorStop(1, 'rgba(255, 196, 140, 0)');
-        ctx.fillStyle = path;
-        ctx.beginPath();
-        ctx.arc(0, 0, pathR, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-
-        for (let i = 0; i < 12; i++) {
-          const t = i / 11;
-          const y = horizon + 10 + t * (H - horizon - 24);
-          const fade = (1 - t) * (i % 2 === 0 ? 0.16 : 0.07);
-          const wob = reduce ? 0 : Math.sin(time * 0.85 + i * 0.9) * (2 + t * 7);
-          const half = (6 + t * 16) * (0.45 + 0.55 * Math.abs(Math.sin(i * 1.7)));
-          ctx.globalAlpha = fade;
-          ctx.strokeStyle = '#ffe0bc';
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(mx + wob - half, y);
-          ctx.lineTo(mx + wob + half * 0.55, y);
-          ctx.stroke();
-        }
-        ctx.globalAlpha = 1;
-
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(0, horizon, W, H - horizon);
-        ctx.clip();
-        const sheen = [0.32, 0.7];
-        for (let i = 0; i < sheen.length; i++) {
-          const t = sheen[i];
-          const y0 = horizon + (H - horizon) * t;
-          const amp = reduce ? 0 : 5 + t * 6;
-          ctx.beginPath();
-          for (let x = 0; x <= W; x += 18) {
-            const wob = Math.sin(x * 0.005 + time * 0.16 + i) * amp;
-            const y = y0 + wob + displace(x, y0).oy;
-            if (x === 0) ctx.moveTo(0, y);
-            else ctx.lineTo(x, y);
-          }
-          ctx.strokeStyle = 'rgba(214, 186, 152, 0.045)';
-          ctx.lineWidth = 16 + t * 10;
-          ctx.lineCap = 'round';
-          ctx.stroke();
-        }
-        const lines = [0.07, 0.16, 0.31, 0.46, 0.63, 0.78, 0.91];
-        for (let i = 0; i < lines.length; i++) {
-          const t = lines[i];
-          const y0 = horizon + (H - horizon) * t;
-          const amp = reduce ? 0 : 2.2 + t * 4.5;
-          ctx.beginPath();
-          for (let x = 0; x <= W; x += 16) {
-            const wob =
-              Math.sin(x * (0.006 + i * 0.0011) + time * 0.22 + i) * amp +
-              Math.sin(x * 0.017 - time * 0.13 + i * 1.3) * amp * 0.4;
-            const y = y0 + wob + displace(x, y0).oy * 0.45;
-            if (x === 0) ctx.moveTo(0, y);
-            else ctx.lineTo(x, y);
-          }
-          ctx.strokeStyle = `rgba(236, 220, 196, ${0.045 + t * 0.03})`;
-          ctx.lineWidth = 1;
-          ctx.stroke();
-        }
-
-        ctx.globalAlpha = 0.1;
-        const shift = reduce ? 0 : (time * 8) % 220;
-        for (let y = horizon - 220; y < H; y += 220) {
-          for (let x = -220; x < W; x += 220) {
-            ctx.drawImage(shimmer, x + shift, y + shift * 0.15);
-          }
-        }
-        ctx.restore();
-        ctx.globalAlpha = 1;
-
-        const mists = [
-          [0.18, 0.08, 0.34],
-          [0.52, 0.02, 0.42],
-          [0.82, 0.12, 0.3],
-        ];
-        for (let i = 0; i < mists.length; i++) {
-          const drift = reduce ? 0 : Math.sin(time * 0.08 + i) * W * 0.02;
-          const cx = mists[i][0] * W + drift;
-          const cy = horizon + mists[i][1] * H;
-          const r = mists[i][2] * Math.max(W, H) * 0.45;
-          const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
-          g.addColorStop(0, 'rgba(186, 170, 152, 0.055)');
-          g.addColorStop(1, 'rgba(186, 170, 152, 0)');
-          ctx.fillStyle = g;
-          ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
-        }
+      function glideTo(x: number, y: number, z: number) {
+        cam.vx = cam.vy = cam.vz = cam.vrx = cam.vry = 0;
+        glide = {
+          t0: performance.now(),
+          dur: reduce ? 280 : 1080,
+          x0: cam.x,
+          y0: cam.y,
+          z0: cam.z,
+          rx0: cam.rx,
+          ry0: cam.ry,
+          x: clamp(x, X0, X1),
+          y: clamp(y, Y0, Y1),
+          z: clamp(z, Z0, Z1),
+        };
       }
 
-      function drawRipples() {
-        for (let i = 0; i < ripples.length; i++) {
-          const ripple = ripples[i];
-          const age = (time - ripple.born) / ripple.dur;
-          if (age <= 0 || age > 1) continue;
-          const d = depthOf(ripple.y);
-          const maxR = reduce ? 26 + d * 20 : 24 + d * 120;
-          for (let ring = 0; ring < ripple.rings; ring++) {
-            const a = age - ring * 0.12;
-            if (a <= 0 || a > 1) continue;
-            const rad = reduce ? maxR * (0.45 + a * 0.2) : maxR * (0.06 + a * 0.94);
-            const alpha = (1 - a) * ripple.strength * (1 - ring * 0.18);
-            ctx.beginPath();
-            ctx.ellipse(ripple.x, ripple.y, Math.max(0.5, rad), Math.max(0.4, rad * (0.26 + d * 0.08)), 0, 0, Math.PI * 2);
-            ctx.strokeStyle = `rgba(236, 220, 196, ${alpha})`;
-            ctx.lineWidth = 1;
-            ctx.stroke();
-          }
-        }
+      function ease(u: number) {
+        return u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2;
       }
 
-      function drawPetal(petal: Petal) {
-        const a = alphaOf(petal.age, petal.life, petal.x, 0.4);
-        if (a <= 0.01) return;
-        const bob = reduce ? 0 : Math.sin(time * 0.8 + petal.rot) * 1.2;
-        ctx.save();
-        ctx.translate(petal.x, petal.y + bob);
-        ctx.rotate(reduce ? petal.rot : petal.rot);
-        ctx.globalAlpha = a * 0.9;
-        ctx.fillStyle = petal.tint;
-        const s = petal.size;
-        ctx.beginPath();
-        ctx.moveTo(0, -s);
-        ctx.bezierCurveTo(s * 0.72, -s * 0.15, s * 0.5, s * 0.55, 0, s * 0.95);
-        ctx.bezierCurveTo(-s * 0.5, s * 0.55, -s * 0.72, -s * 0.15, 0, -s);
-        ctx.fill();
-        ctx.restore();
+      const pointers = new Map<number, { x: number; y: number }>();
+      let moved = 0;
+      let downPiece: HTMLElement | null = null;
+      let pinch = 0;
+      let lastMove = performance.now();
 
-        ctx.save();
-        ctx.globalAlpha = a * 0.18;
-        ctx.fillStyle = petal.tint;
-        ctx.beginPath();
-        ctx.ellipse(petal.x, petal.y + sBelow(petal.size), petal.size * 0.7, petal.size * 0.22, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
-
-      function sBelow(size: number) {
-        return size * 2.1;
-      }
-
-      function drawLantern(lantern: Lantern) {
-        const fadeIn = lantern.gathering ? 0.15 : 0.7;
-        let a = alphaOf(lantern.age, lantern.life, lantern.x, fadeIn);
-        if (lantern.gathering) a = Math.max(a, 0.85);
-        if (lantern.kind === 'letgo' && lantern.wordsAge < 2.4) a = Math.max(a, 0.9);
-        if (a <= 0.02) return;
-        const bob = reduce || lantern.gathering ? 0 : Math.sin(time * 0.85 + lantern.phase) * (1.2 + lantern.size * 0.06);
-        const x = lantern.x;
-        const y = lantern.y + bob;
-        const s = lantern.size * (lantern.gathering ? 0.94 + lantern.light * 0.1 : 1);
-        const glowR = s * (3.1 + lantern.light * 2.2);
-        const hot = lantern.hue === 'deep' ? '196, 84, 48' : '255, 186, 112';
-
-        const glow = ctx.createRadialGradient(x, y, s * 0.2, x, y, glowR);
-        glow.addColorStop(0, `rgba(255, 230, 196, ${0.42 * lantern.light * a})`);
-        glow.addColorStop(0.28, `rgba(${hot}, ${0.2 * lantern.light * a})`);
-        glow.addColorStop(1, `rgba(${hot}, 0)`);
-        ctx.fillStyle = glow;
-        ctx.beginPath();
-        ctx.arc(x, y, glowR, 0, Math.PI * 2);
-        ctx.fill();
-
-        const len = s * (3.4 + depthOf(y) * 4.5);
-        for (let d = s * 1.35; d < len; d += 8) {
-          const fade = 1 - d / len;
-          const wob = reduce ? 0 : Math.sin(time * 1.5 + d * 0.18 + lantern.phase) * (1.4 + d * 0.015);
-          ctx.globalAlpha = a * lantern.light * fade * 0.45;
-          ctx.strokeStyle = lantern.hue === 'deep' ? 'rgb(232, 140, 96)' : 'rgb(255, 206, 150)';
-          ctx.lineWidth = Math.max(1, s * 0.09);
-          ctx.beginPath();
-          ctx.moveTo(x + wob - s * 0.28 * fade, y + d);
-          ctx.lineTo(x + wob + s * 0.34 * fade, y + d);
-          ctx.stroke();
-        }
-        ctx.globalAlpha = 1;
-
-        ctx.save();
-        ctx.translate(x, y);
-        ctx.globalAlpha = a;
-        const body = ctx.createLinearGradient(0, -s, 0, s);
-        if (lantern.hue === 'deep') {
-          body.addColorStop(0, '#3a2218');
-          body.addColorStop(0.2, `rgba(255, 186, 140, ${0.45 + lantern.light * 0.45})`);
-          body.addColorStop(0.55, `rgba(196, 86, 48, ${0.72 + lantern.light * 0.2})`);
-          body.addColorStop(1, '#34160f');
-        } else {
-          body.addColorStop(0, '#4a3224');
-          body.addColorStop(0.16, `rgba(255, 220, 176, ${0.62 + lantern.light * 0.34})`);
-          body.addColorStop(0.5, `rgba(240, 168, 92, ${0.78 + lantern.light * 0.16})`);
-          body.addColorStop(0.84, '#a85c34');
-          body.addColorStop(1, '#3a2418');
-        }
-        ctx.fillStyle = body;
-        ctx.beginPath();
-        ctx.ellipse(0, 0, s * 0.56, s, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(70, 32, 18, 0.35)';
-        ctx.lineWidth = 1;
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(0, -s * 0.86);
-        ctx.lineTo(0, s * 0.86);
-        ctx.moveTo(-s * 0.28, -s * 0.62);
-        ctx.quadraticCurveTo(-s * 0.4, 0, -s * 0.28, s * 0.62);
-        ctx.moveTo(s * 0.28, -s * 0.62);
-        ctx.quadraticCurveTo(s * 0.4, 0, s * 0.28, s * 0.62);
-        ctx.stroke();
-        ctx.fillStyle = 'rgba(28, 18, 12, 0.92)';
-        ctx.fillRect(-s * 0.34, -s * 1.05, s * 0.68, Math.max(1.5, s * 0.1));
-        ctx.fillRect(-s * 0.26, s * 0.92, s * 0.52, Math.max(1.4, s * 0.09));
-        ctx.fillStyle = `rgba(255, 236, 210, ${0.22 + lantern.light * 0.6})`;
-        ctx.beginPath();
-        ctx.ellipse(0, s * 0.06, s * 0.15, s * 0.3, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-
-        if (lantern.words !== '' && lantern.wordsAge < 2.2) {
-          const u = lantern.wordsAge / 2.2;
-          drawWords(lantern.words, x, y - s * 1.8 - (reduce ? 0 : u * 10), (1 - u) * a);
-        }
-      }
-
-      function drawWords(text: string, x: number, y: number, alpha: number) {
-        if (alpha <= 0.02) return;
-        ctx.save();
-        ctx.globalAlpha = alpha;
-        ctx.fillStyle = '#f3ece4';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'bottom';
-        const maxW = Math.min(W * 0.78, 520);
-        let size = Math.max(13, Math.min(17, W * 0.018));
-        ctx.font = `500 ${size}px "Hanken Grotesk", "Inter Variable", sans-serif`;
-        const parts = text.split(/\s+/).filter(Boolean);
-        const lines: string[] = [];
-        let line = '';
-        for (let i = 0; i < parts.length; i++) {
-          const trial = line ? `${line} ${parts[i]}` : parts[i];
-          if (line && ctx.measureText(trial).width > maxW) {
-            lines.push(line);
-            line = parts[i];
-          } else {
-            line = trial;
-          }
-        }
-        if (line) lines.push(line);
-        while (size > 11 && lines.some((entry) => ctx.measureText(entry).width > maxW)) {
-          size -= 1;
-          ctx.font = `500 ${size}px "Hanken Grotesk", "Inter Variable", sans-serif`;
-        }
-        const lineH = size * 1.35;
-        let cursor = y - (lines.length - 1) * lineH;
-        for (let i = 0; i < lines.length; i++) {
-          ctx.fillText(lines[i], x, cursor);
-          cursor += lineH;
-        }
-        ctx.restore();
-      }
-
-      function drawVignette() {
-        const g = ctx.createRadialGradient(
-          W * 0.5,
-          H * 0.42,
-          Math.min(W, H) * 0.2,
-          W * 0.5,
-          H * 0.48,
-          Math.max(W, H) * 0.72,
-        );
-        g.addColorStop(0, 'rgba(0, 0, 0, 0)');
-        g.addColorStop(1, 'rgba(0, 0, 0, 0.32)');
-        ctx.fillStyle = g;
-        ctx.fillRect(0, 0, W, H);
-      }
-
-      function draw() {
-        if (W < 2 || H < 2) return;
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        ctx.globalAlpha = 1;
-        drawSky();
-        drawWater();
-        drawRipples();
-        const order = petals.slice().sort((a, b) => a.y - b.y);
-        for (let i = 0; i < order.length; i++) drawPetal(order[i]);
-        const lamps = lanterns.slice().sort((a, b) => a.y - b.y);
-        for (let i = 0; i < lamps.length; i++) drawLantern(lamps[i]);
-        drawVignette();
-      }
-
-      function measure() {
-        const rect = canvas.getBoundingClientRect();
-        const w = rect.width;
-        const h = rect.height;
-        const next = Math.min(window.devicePixelRatio || 1, 2.5);
-        if (w < 2 || h < 2) return;
-        if (Math.abs(w - W) < 0.5 && Math.abs(h - H) < 0.5 && next === dpr && canvas.width > 0) return;
-        W = w;
-        H = h;
-        dpr = next;
-        horizon = H * 0.34;
-        canvas.width = Math.round(W * dpr);
-        canvas.height = Math.round(H * dpr);
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        if (!seeded) {
-          seed();
-          seeded = true;
-        }
-        draw();
-      }
-
-      function pointOf(e: PointerEvent) {
-        const rect = canvas.getBoundingClientRect();
-        return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+      function pair() {
+        const pts = [...pointers.values()];
+        if (pts.length < 2) return 0;
+        return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
       }
 
       function onDown(e: PointerEvent) {
-        if (!alive || stroke || e.button !== 0) return;
-        e.preventDefault();
-        try {
-          canvas.setPointerCapture(e.pointerId);
-        } catch {
-          /* the pointer already ended */
-        }
-        const p = pointOf(e);
-        stroke = {
-          id: e.pointerId,
-          x: p.x,
-          y: p.y,
-          lx: p.x,
-          ly: p.y,
-          t: time,
-          moved: false,
-          lantern: null,
-          lastRipple: 0,
-          lastPetal: 0,
-          lastNote: 0,
-        };
-        wake();
-        const y = placeY(p.y);
-        ripples.push(makeRipple(p.x, y, 0.34, 2));
-        pluck(0.5);
+        if (e.button !== 0) return;
+        view.setPointerCapture(e.pointerId);
+        pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        glide = null;
+        moved = 0;
+        const hit = e.target instanceof Element ? e.target.closest('[data-piece]') : null;
+        downPiece = hit instanceof HTMLElement ? hit : null;
+        if (pointers.size === 2) pinch = pair();
       }
 
       function onMove(e: PointerEvent) {
-        if (!stroke || e.pointerId !== stroke.id) return;
-        const p = pointOf(e);
-        const dx = p.x - stroke.lx;
-        const dy = p.y - stroke.ly;
-        if (Math.hypot(p.x - stroke.x, p.y - stroke.y) > 8) stroke.moved = true;
-        stroke.lx = p.x;
-        stroke.ly = p.y;
-        const y = placeY(p.y);
-        if (stroke.lantern) {
-          stroke.lantern.x = p.x;
-          stroke.lantern.y = y;
-        }
-        if (!stroke.moved) return;
-        impulses.push({ x: p.x, y, vx: dx * 14, vy: dy * 14, life: 1 });
-        if (impulses.length > 16) impulses.shift();
-        for (let i = 0; i < lanterns.length; i++) {
-          const lantern = lanterns[i];
-          if (lantern.gathering) continue;
-          const dist = Math.hypot(lantern.x - p.x, lantern.y - y);
-          if (dist < 130 && dist > 0.01 && !reduce) {
-            const k = 1 - dist / 130;
-            lantern.vx += dx * 7 * k;
-            lantern.vy += dy * 7 * k;
-          }
-        }
-        if (time - stroke.lastRipple > 0.08) {
-          stroke.lastRipple = time;
-          ripples.push(makeRipple(p.x, y, 0.26, 2));
-          if (ripples.length > 32) ripples.shift();
-        }
-        if (time - stroke.lastPetal > 0.12) {
-          stroke.lastPetal = time;
-          pushPetal(p.x, y, dx * 3, dy * 3, 'touch');
-        }
-        if (time - stroke.lastNote > 0.18) {
-          stroke.lastNote = time;
-          pluck(0.36);
-        }
-      }
+        const prev = pointers.get(e.pointerId);
+        if (!prev) return;
+        const dx = e.clientX - prev.x;
+        const dy = e.clientY - prev.y;
+        pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        moved += Math.abs(dx) + Math.abs(dy);
+        const now = performance.now();
+        const dt = Math.max(0.008, (now - lastMove) / 1000);
+        lastMove = now;
+        e.preventDefault();
 
-      function finishStroke(e: PointerEvent) {
-        if (!stroke || e.pointerId !== stroke.id) return;
-        const current = stroke;
-        stroke = null;
-        const p = pointOf(e);
-        const y = placeY(p.y);
-        if (current.lantern) {
-          current.lantern.gathering = false;
-          if (!reduce) current.lantern.vx += (p.x - current.x) * 0.4;
-          endGatherTone();
-          bowl('hold');
-          ripples.push(makeRipple(current.lantern.x, current.lantern.y, 0.55, 3));
+        if (pointers.size >= 2) {
+          const dist = pair();
+          const delta = dist - pinch;
+          pinch = dist;
+          const gain = outsideZ() ? 1.1 : 3.4;
+          cam.z += delta * gain;
+          cam.vz = clamp((delta * gain) / dt, -2600, 2600);
           return;
         }
-        if (!current.moved) {
-          const lantern = makeLantern(p.x, y, 'touch', 0.74);
-          lanterns.push(lantern);
-          ripples.push(makeRipple(p.x, y, 0.66, 3));
-          bowl('tap');
+
+        const sx = outside(cam.x, X0, X1) ? 0.32 : 1;
+        const sy = outside(cam.y, Y0, Y1) ? 0.32 : 1;
+        cam.x -= dx * sx;
+        cam.y -= dy * sy;
+        if (!reduce) {
+          cam.ry = clamp(cam.ry + dx * 0.00032, -0.14, 0.14);
+          cam.rx = clamp(cam.rx + dy * 0.00026, -0.1, 0.1);
+          cam.vx = clamp(cam.vx * 0.35 + (-dx * sx) / dt * 0.65, -2400, 2400);
+          cam.vy = clamp(cam.vy * 0.35 + (-dy * sy) / dt * 0.65, -2400, 2400);
+          cam.vry = dx * 0.00032 / dt;
+          cam.vrx = dy * 0.00026 / dt;
+        }
+      }
+
+      function outside(v: number, a: number, b: number) {
+        return v < a || v > b;
+      }
+      function outsideZ() {
+        return cam.z < Z0 || cam.z > Z1;
+      }
+
+      function onUp(e: PointerEvent) {
+        pointers.delete(e.pointerId);
+        if (pointers.size === 1) {
+          const left = [...pointers.values()][0];
+          pinch = 0;
+          moved = 40;
+          downPiece = null;
+          if (left) {
+            /* keep the remaining finger from jumping */
+          }
           return;
         }
-        ripples.push(makeRipple(p.x, y, 0.3, 2));
-      }
-
-      function openLetGo() {
-        input.hidden = false;
-        letGoBtn.setAttribute('aria-expanded', 'true');
-        input.focus();
-      }
-
-      function closeLetGo() {
-        input.value = '';
-        input.hidden = true;
-        letGoBtn.setAttribute('aria-expanded', 'false');
-      }
-
-      function releaseWorry(text: string) {
-        wake();
-        const x = W * (0.36 + Math.random() * 0.28);
-        const y = horizon + (H - horizon) * (0.56 + Math.random() * 0.14);
-        const lantern = makeLantern(x, y, 'letgo', 0.16);
-        lantern.words = text;
-        lantern.wordsAge = 0;
-        lanterns.push(lantern);
-        bowl('release');
-        live.textContent = '';
-        window.setTimeout(() => {
-          if (alive) live.textContent = 'Let go';
-        }, 40);
-      }
-
-      function pinCorner() {
-        const vv = window.visualViewport;
-        if (!vv) return;
-        const overlap = Math.max(0, window.innerHeight - vv.offsetTop - vv.height);
-        corner.style.transform = overlap > 8 ? `translateY(${-overlap}px)` : '';
-      }
-
-      function onResize() {
-        measure();
-        pinCorner();
-      }
-
-      function onMotion() {
-        reduce = motion.matches;
-        if (reduce) {
-          for (let i = 0; i < lanterns.length; i++) {
-            lanterns[i].vx = 0;
-            lanterns[i].vy = 0;
-          }
-          for (let i = 0; i < petals.length; i++) petals[i].vr = 0;
+        if (pointers.size > 0) return;
+        if (!reduce) {
+          /* throw keeps the velocity gathered during the drag */
+        } else {
+          cam.vx = cam.vy = cam.vz = cam.vrx = cam.vry = 0;
+          cam.rx = 0;
+          cam.ry = 0;
         }
+        if (moved < 10 && downPiece) {
+          glideTo(num(downPiece, 'x'), num(downPiece, 'y'), num(downPiece, 'z'));
+        }
+        downPiece = null;
+      }
+
+      function onWheel(e: WheelEvent) {
+        e.preventDefault();
+        glide = null;
+        const gain = e.ctrlKey ? 1.15 : 0.72;
+        const slow = outsideZ() ? 0.35 : 1;
+        const dz = -e.deltaY * gain * slow;
+        cam.z += dz;
+        if (!reduce) cam.vz = clamp(dz * 1.4, -900, 900);
+      }
+
+      function onKey(e: KeyboardEvent) {
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        const target = e.target;
+        if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
+        let nx = 0;
+        let ny = 0;
+        let nz = 0;
+        if (e.key === 'ArrowLeft') nx = -78;
+        else if (e.key === 'ArrowRight') nx = 78;
+        else if (e.key === 'ArrowUp') ny = -64;
+        else if (e.key === 'ArrowDown') ny = 64;
+        else if (e.key === '+' || e.key === '=' ) nz = 200;
+        else if (e.key === '-' || e.key === '_') nz = -200;
+        else return;
+        e.preventDefault();
+        glide = null;
+        cam.x += nx;
+        cam.y += ny;
+        cam.z += nz;
+      }
+
+      function onCenter(e: Event) {
+        e.stopPropagation();
+        glideTo(0, 0, 0);
+      }
+
+      let raf = 0;
+      let last = performance.now();
+      let alive = true;
+
+      function step(now: number) {
+        if (!alive) return;
+        const dt = Math.min(0.05, (now - last) / 1000);
+        last = now;
+        if (glide) {
+          const u = Math.min(1, (now - glide.t0) / glide.dur);
+          const k = ease(u);
+          cam.x = glide.x0 + (glide.x - glide.x0) * k;
+          cam.y = glide.y0 + (glide.y - glide.y0) * k;
+          cam.z = glide.z0 + (glide.z - glide.z0) * k;
+          cam.rx = glide.rx0 * (1 - k);
+          cam.ry = glide.ry0 * (1 - k);
+          if (u >= 1) glide = null;
+        } else if (pointers.size === 0) {
+          cam.x += cam.vx * dt;
+          cam.y += cam.vy * dt;
+          cam.z += cam.vz * dt;
+          cam.rx += cam.vrx * dt;
+          cam.ry += cam.vry * dt;
+          const coast = Math.exp(-dt / (reduce ? 0.04 : 0.48));
+          cam.vx *= coast;
+          cam.vy *= coast;
+          cam.vz *= coast;
+          cam.vrx *= coast;
+          cam.vry *= coast;
+          if (!reduce) {
+            cam.vrx += -cam.rx * 10 * dt;
+            cam.vry += -cam.ry * 10 * dt;
+          }
+          spring('x', X0, X1, dt);
+          spring('y', Y0, Y1, dt);
+          spring('z', Z0, Z1, dt);
+        }
+        cam.rx = clamp(cam.rx, -0.16, 0.16);
+        cam.ry = clamp(cam.ry, -0.18, 0.18);
+        applyCamera();
+        paintDepth(now);
+        raf = requestAnimationFrame(step);
+      }
+
+      function spring(axis: 'x' | 'y' | 'z', min: number, max: number, dt: number) {
+        const v = cam[axis];
+        const target = clamp(v, min, max);
+        if (target === v) return;
+        const velKey = axis === 'x' ? 'vx' : axis === 'y' ? 'vy' : 'vz';
+        const pull = (target - v) * 9 * dt;
+        cam[axis] = v + pull;
+        cam[velKey] += (target - v) * 6 * dt;
       }
 
       function onHide() {
         if (document.hidden) {
           if (raf) cancelAnimationFrame(raf);
           raf = 0;
-          last = 0;
-          if (soundWanted) setMaster(false);
           return;
         }
-        if (soundWanted) wake();
-        if (!raf && alive) raf = requestAnimationFrame(frame);
+        last = performance.now();
+        if (!raf) raf = requestAnimationFrame(step);
       }
 
-      function frame(now: number) {
-        if (!alive) return;
-        if (!seeded) measure();
-        const t = now / 1000;
-        const dt = Math.min(0.05, last ? t - last : 0.016);
-        last = t;
-        time += dt;
-        update(dt);
-        draw();
-        raf = requestAnimationFrame(frame);
-      }
-
-      function shutdown() {
-        if (!alive) return;
-        alive = false;
-        if (raf) cancelAnimationFrame(raf);
-        raf = 0;
-        stroke = null;
-        endGatherTone();
-        stopAmbient();
-        setMaster(false);
-        const graph = master;
-        master = null;
-        window.setTimeout(() => {
-          try {
-            graph?.disconnect();
-          } catch {
-            /* already disconnected */
-          }
-        }, 500);
-        canvas.removeEventListener('pointerdown', onDown);
-        canvas.removeEventListener('pointermove', onMove);
-        canvas.removeEventListener('pointerup', finishStroke);
-        canvas.removeEventListener('pointercancel', finishStroke);
-        canvas.removeEventListener('contextmenu', onMenu);
-        letGoBtn.removeEventListener('click', onLetGo);
-        soundBtn.removeEventListener('click', onSound);
-        input.removeEventListener('keydown', onKey);
-        window.removeEventListener('resize', onResize);
-        document.removeEventListener('visibilitychange', onHide);
-        motion.removeEventListener('change', onMotion);
-        window.visualViewport?.removeEventListener('resize', pinCorner);
-        window.visualViewport?.removeEventListener('scroll', pinCorner);
-        ro.disconnect();
-        const w = audioWindow();
-        if (w.__jmUkiyo && w.__jmUkiyo.stop === shutdown) w.__jmUkiyo.stop = undefined;
-      }
-
-      function onMenu(e: Event) {
-        e.preventDefault();
-      }
-
-      function onLetGo(e: Event) {
-        e.stopPropagation();
-        wake();
-        if (input.hidden) openLetGo();
-        else closeLetGo();
-      }
-
-      function onSound(e: Event) {
-        e.stopPropagation();
-        soundWanted = !soundWanted;
-        paintSound();
-        if (soundWanted) wake();
-        else hush();
-      }
-
-      function onKey(e: KeyboardEvent) {
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          closeLetGo();
-          return;
-        }
-        if (e.key === 'Enter' && !e.isComposing) {
-          e.preventDefault();
-          const text = input.value.trim().slice(0, 80);
-          closeLetGo();
-          if (text) releaseWorry(text);
+      function onMotion() {
+        reduce = motion.matches;
+        if (reduce) {
+          cam.vx = cam.vy = cam.vz = cam.vrx = cam.vry = 0;
+          for (const el of motes) place(el, num(el, 'x'), num(el, 'y'), num(el, 'z'));
         }
       }
 
-      const ro = new ResizeObserver(onResize);
-      canvas.addEventListener('pointerdown', onDown, { passive: false });
-      canvas.addEventListener('pointermove', onMove, { passive: false });
-      canvas.addEventListener('pointerup', finishStroke);
-      canvas.addEventListener('pointercancel', finishStroke);
-      canvas.addEventListener('contextmenu', onMenu);
-      letGoBtn.addEventListener('click', onLetGo);
-      soundBtn.addEventListener('click', onSound);
-      input.addEventListener('keydown', onKey);
-      window.addEventListener('resize', onResize);
+      view.addEventListener('pointerdown', onDown);
+      view.addEventListener('pointermove', onMove, { passive: false });
+      view.addEventListener('pointerup', onUp);
+      view.addEventListener('pointercancel', onUp);
+      view.addEventListener('wheel', onWheel, { passive: false });
+      view.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+      view.addEventListener('contextmenu', (e) => e.preventDefault());
+      space.addEventListener('click', (e) => {
+        const hit = e.target instanceof Element ? e.target.closest('[data-piece]') : null;
+        if (!(hit instanceof HTMLElement)) return;
+        if (moved >= 10) return;
+        glideTo(num(hit, 'x'), num(hit, 'y'), num(hit, 'z'));
+      });
+      center.addEventListener('click', onCenter);
+      window.addEventListener('keydown', onKey);
       document.addEventListener('visibilitychange', onHide);
       motion.addEventListener('change', onMotion);
-      window.visualViewport?.addEventListener('resize', pinCorner);
-      window.visualViewport?.addEventListener('scroll', pinCorner);
-      ro.observe(canvas);
 
-      try {
-        ensure();
-      } catch {
-        /* stay quiet until a gesture */
-      }
-      if (audio && audio.state === 'running') wake();
-      else if (audio) {
-        void audio.resume().then(() => {
-          if (alive && soundWanted && audio && audio.state === 'running') wake();
-        });
-      }
-
-      measure();
-      raf = requestAnimationFrame(frame);
-      audioWindow().__jmUkiyo = { ctx: audio ?? audioWindow().__jmUkiyo?.ctx, stop: shutdown };
-    }
-
-    function boot() {
-      const stage = document.querySelector('[data-ukiyo]');
-      if (stage instanceof HTMLElement) mount(stage);
+      applyCamera();
+      raf = requestAnimationFrame(step);
     }
 
     boot();
     document.addEventListener('astro:page-load', boot);
-
-    const hooked = audioWindow();
-    if (!hooked.__jmUkiyoHook) {
-      hooked.__jmUkiyoHook = true;
-      document.addEventListener('astro:before-preparation', (event) => {
-        const to = (event as Event & { to?: URL }).to;
-        if (to && /\/play\/ukiyo\/?$/.test(to.pathname)) return;
-        audioWindow().__jmUkiyo?.stop?.();
-      });
-    }
   </script>
 </ExperienceFrame>
 
 <style>
-  :global(::view-transition-old(root)),
-  :global(::view-transition-new(root)) {
-    animation: none;
+  @font-face {
+    font-family: 'Ukiyo Mincho';
+    src: url('/johnandmario/fonts/noto-serif-jp-ukiyo.woff2') format('woff2');
+    font-weight: 500;
+    font-style: normal;
+    font-display: swap;
+    unicode-range: U+4E16, U+6D6E;
   }
 
   .stage {
     position: fixed;
     inset: 0;
-    z-index: 0;
-    overflow: hidden;
-    background: #100e0c;
+    background: #0e0c0b;
     color: #f3ece4;
+    overflow: hidden;
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
   }
 
-  .water {
+  .view {
     position: absolute;
     inset: 0;
-    width: 100%;
-    height: 100%;
-    display: block;
-    background: #100e0c;
     touch-action: none;
-    user-select: none;
-    -webkit-user-select: none;
-    -webkit-touch-callout: none;
-    -webkit-tap-highlight-color: transparent;
+  }
+  .stage.is-on .view {
+    perspective: 1400px;
+    perspective-origin: 50% 46%;
+    overflow: hidden;
+  }
+
+  .space {
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.85rem;
+    padding: 14vh 8vw 18vh;
+    text-align: center;
+  }
+  .stage.is-on .space {
+    display: block;
+    min-height: 0;
+    height: 100%;
+    padding: 0;
+    position: absolute;
+    inset: 0;
+    transform-style: preserve-3d;
+    will-change: transform;
+  }
+
+  .piece {
+    appearance: none;
+    background: none;
+    border: 0;
+    margin: 0;
+    padding: 0;
+    color: #f3ece4;
+    font-family: var(--font-serif);
+    font-weight: 460;
+    font-size: min(calc(var(--s) * 1px), 9vw);
+    line-height: 1;
+    letter-spacing: -0.03em;
+    text-align: center;
+    white-space: nowrap;
     cursor: inherit;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: geometricPrecision;
+  }
+  .stage.is-on .piece {
+    font-size: calc(var(--s) * 1px);
+    transform-style: preserve-3d;
+  }
+  .piece::after {
+    content: '';
+    position: absolute;
+    inset: -0.55em -0.35em;
+  }
+  .piece:focus-visible {
+    outline: 1px solid rgba(243, 236, 228, 0.7);
+    outline-offset: 10px;
+  }
+
+  .title {
+    letter-spacing: 0.46em;
+    font-weight: 450;
+    color: rgba(243, 236, 228, 0.78);
+  }
+  .present {
+    font-weight: 480;
+    color: #f7f1ea;
+  }
+  .stage.is-on .present {
+    font-size: clamp(22px, 6.6vw, calc(var(--s) * 1px));
+  }
+  .whisper {
+    font-style: italic;
+    font-weight: 420;
+    letter-spacing: 0.16em;
+    color: rgba(236, 226, 214, 0.72);
+  }
+  .monument {
+    font-weight: 450;
+    letter-spacing: -0.045em;
+    color: #f4ece3;
+  }
+  .kanji {
+    font-family: 'Ukiyo Mincho', 'Iowan Old Style', 'Palatino Linotype', serif;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    color: #f3ece4;
+  }
+  .detached {
+    font-style: italic;
+    font-weight: 420;
+    letter-spacing: 0.28em;
+  }
+  .worries {
+    font-weight: 560;
+    letter-spacing: -0.03em;
+    color: rgb(168, 156, 144);
+  }
+  .horizon {
+    font-weight: 420;
+    letter-spacing: 0.04em;
+    color: rgba(243, 236, 228, 0.9);
+  }
+  .echo {
+    font-style: italic;
+    font-weight: 400;
+    letter-spacing: 0.18em;
+    color: rgba(236, 226, 214, 0.55);
+  }
+  .ch,
+  .frag,
+  .sp {
+    display: inline-block;
+  }
+  .sp {
+    width: 0.42em;
+  }
+
+  .monument,
+  .echo,
+  .guide,
+  .mote,
+  .center {
+    display: none;
+  }
+  .stage.is-on .monument,
+  .stage.is-on .echo,
+  .stage.is-on .guide,
+  .stage.is-on .mote,
+  .stage.is-on .piece,
+  .stage.is-on .center {
+    display: block;
+  }
+  .stage.is-on .guide,
+  .stage.is-on .mote,
+  .stage.is-on .piece {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+  }
+
+  .guide {
+    width: var(--w);
+    height: var(--h);
+    background: rgba(237, 228, 221, 0.28);
+    pointer-events: none;
+  }
+  .mote {
+    width: 3px;
+    height: 3px;
+    border-radius: 50%;
+    background: rgba(236, 220, 196, 0.85);
+    pointer-events: none;
+  }
+
+  .veil {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(ellipse at 50% 46%, transparent 42%, rgba(6, 5, 4, 0.42) 100%);
+  }
+
+  .center {
+    position: fixed;
+    z-index: 100;
+    right: 0;
+    bottom: 0;
+    margin: 0;
+    padding: clamp(1.1rem, 3vw, 1.8rem) var(--pad-x);
+    appearance: none;
+    background: none;
+    border: 0;
+    font-family: var(--font-display, system-ui, sans-serif);
+    font-weight: 500;
+    font-size: 0.95rem;
+    letter-spacing: 0.01em;
+    line-height: 1;
+    color: #fff;
+    mix-blend-mode: difference;
+    cursor: inherit;
+  }
+  .center::after {
+    content: '';
+    position: absolute;
+    inset: -0.7rem -0.2rem;
+  }
+  .center:hover {
+    opacity: 0.6;
+  }
+  .center:focus-visible {
+    outline: 1px solid currentColor;
+    outline-offset: 6px;
   }
 
   .sr-quote {
@@ -1395,96 +806,10 @@ const meaning = gloss.replace(/^ukiyo\s*[—–-]\s*/, '');
     margin: 0;
   }
 
-  .corner {
-    position: fixed;
-    z-index: 100;
-    right: 0;
-    bottom: 0;
-    padding: clamp(1.1rem, 3vw, 1.8rem) var(--pad-x);
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 0.7rem;
-    max-width: 100%;
-    touch-action: manipulation;
-    font-family: var(--font-display, system-ui, sans-serif);
-    font-weight: 500;
-    font-size: 0.95rem;
-    letter-spacing: 0.01em;
-    line-height: 1;
-  }
-  .corner-row {
-    display: flex;
-    align-items: baseline;
-    gap: 1.15rem;
-  }
-  .corner button {
-    position: relative;
-    appearance: none;
-    background: none;
-    border: 0;
-    margin: 0;
-    padding: 0;
-    font: inherit;
-    color: rgba(243, 236, 228, 0.55);
-    cursor: inherit;
-  }
-  .corner button::after {
-    content: '';
-    position: absolute;
-    inset: -0.7rem -0.3rem;
-  }
-  .corner button:hover,
-  .corner button:focus-visible {
-    color: #f3ece4;
-  }
-  .corner button:focus-visible {
-    outline: 1px solid currentColor;
-    outline-offset: 6px;
-  }
-
-  .letgo-line {
-    display: block;
-    width: min(18rem, 68vw);
-    margin: 0;
-    padding: 0 0 0.2rem;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: 0 1px 0 rgba(243, 236, 228, 0.2);
-    color: rgba(243, 236, 228, 0.82);
-    caret-color: #e6c7a4;
-    font: inherit;
-    font-size: 1rem;
-    text-align: right;
-    color-scheme: dark;
-    user-select: text;
-    -webkit-user-select: text;
-  }
-  .letgo-line[hidden] {
-    display: none;
-  }
-  .letgo-line:focus,
-  .letgo-line:focus-visible {
-    outline: none;
-    box-shadow: 0 1px 0 rgba(243, 236, 228, 0.55);
-  }
-
-  .still-word {
-    position: absolute;
-    inset: 0;
-    display: grid;
-    place-items: center;
-    margin: 0;
-    font-family: var(--font-display, system-ui, sans-serif);
-    font-weight: 500;
-    font-size: clamp(1.4rem, 4vw, 2.2rem);
-    letter-spacing: 0.01em;
-    color: rgba(243, 236, 228, 0.8);
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    /* Drift, ripples, and the dissolve run in the script, and only
-       when this matches. The resting paint is the still. */
+  @media (max-width: 720px) {
+    .stage.is-on .detached,
+    .stage.is-on .worries {
+      font-size: clamp(18px, 5.6vw, calc(var(--s) * 1px));
+    }
   }
 </style>
