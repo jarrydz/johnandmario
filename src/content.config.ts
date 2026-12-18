@@ -68,6 +68,9 @@ const quotes = defineCollection({
         image_position: z.enum(['backdrop', 'inline', 'none']).default('none'),
         tags: z.array(z.string()).optional(),
         lang: z.string().optional(),
+        // Gloss kept off the card face. Screen readers (and an experience
+        // that wants it for metadata) can read it; the card still shows the body.
+        note: z.string().optional(),
       })
       .refine((data) => (!data.image && !data.r2_key) || Boolean(data.image_alt), {
         message: '`image_alt` is required when an image is present.',

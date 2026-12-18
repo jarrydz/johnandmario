@@ -1,0 +1,632 @@
+---
+import type { CollectionEntry } from 'astro:content';
+import ExperienceFrame from '../layouts/ExperienceFrame.astro';
+
+/**
+ * ukiyo — inside the letterforms.
+ *
+ * The card on /play is the word alone. This page is five chambers,
+ * u k i y o, each a monumental cropped glyph you fly through. The
+ * definition is set into the negative space. Passing through the o
+ * flips the ground and returns you to u.
+ *
+ * Type stays vector-sharp: the giants are real glyphs at monumental
+ * size, never a scaled-up bitmap. Motion coasts only when the viewer
+ * has not asked for reduced motion.
+ */
+
+interface Props {
+  quote: CollectionEntry<'quotes'>;
+}
+
+const { quote } = Astro.props;
+const gloss =
+  quote.data.note ??
+  'ukiyo — living in the moment, detached from the worries of life. the floating world.';
+---
+
+<ExperienceFrame quote={quote} title="ukiyo" description={gloss} backdrop="#12100e">
+  <main class="stage" data-ukiyo aria-label={gloss}>
+    <script is:inline>
+      document.currentScript.parentElement.classList.add('is-on');
+    </script>
+    <blockquote class="sr-quote">
+      <p>
+        <span lang="ja">ukiyo</span> — living in the moment, detached from the worries of life. the
+        floating world.
+      </p>
+      <p lang="ja">浮世</p>
+      <p>[ u - k i - y o ] · Japanese · (n.)</p>
+    </blockquote>
+
+    <div class="view" data-view>
+      <div class="space" data-space data-pitch="4200" data-portal="16800">
+        <p class="glyph u" data-piece data-z="0" data-ox="-54%" data-oy="-66%" aria-hidden="true">u</p>
+        <p class="phrase living" data-piece data-z="80" data-x="1" data-y="4" data-ox="0" data-oy="0">
+          living in the moment
+        </p>
+        <p class="micro" data-piece data-z="140" data-x="1" data-y="12" data-ox="0" data-oy="0">
+          [ u - k i - y o ]
+        </p>
+        <p class="kanji" lang="ja" data-piece data-z="200" data-x="6" data-y="-14" data-ox="0" data-oy="0">
+          浮世
+        </p>
+        <p class="micro index" data-piece data-z="60" data-x="-4" data-y="-18" data-ox="0" data-oy="0">
+          01
+        </p>
+        <p class="micro lang" data-piece data-z="120" data-x="8" data-y="18" data-ox="0" data-oy="0">
+          Japanese
+        </p>
+        <p class="micro pos" data-piece data-z="100" data-x="-2" data-y="18" data-ox="0" data-oy="0">
+          (n.)
+        </p>
+        <i class="rule h" data-piece data-z="90" data-x="1" data-y="9" data-ox="0" data-oy="0" aria-hidden="true"></i>
+
+        <p class="glyph k" data-piece data-z="4200" data-ox="-38%" data-oy="-52%" aria-hidden="true">k</p>
+        <p class="phrase split" data-piece data-z="3920" data-x="-34" data-y="6" data-ox="0" data-oy="0">
+          detached
+        </p>
+        <p class="phrase split second" data-piece data-z="4480" data-x="20" data-y="18" data-ox="0" data-oy="0">
+          from
+        </p>
+        <p class="vert" data-piece data-z="4100" data-x="6" data-y="-8" data-ox="0" data-oy="0">02 — detach</p>
+        <i class="rule v" data-piece data-z="4300" data-x="-8" data-y="4" data-ox="0" data-oy="0" aria-hidden="true"></i>
+
+        <p class="glyph i" data-piece data-z="8400" data-ox="-36%" data-oy="-36%" aria-hidden="true">i</p>
+        <div class="col" data-piece data-loosen data-z="8460" data-x="-34" data-y="2" data-ox="0" data-oy="0">
+          <span>the</span>
+          <span>worries</span>
+          <span>of</span>
+          <span>life</span>
+        </div>
+        <p class="vert" data-piece data-z="8520" data-x="-30" data-y="-8" data-ox="0" data-oy="0">03 — life</p>
+
+        <p class="glyph y" data-piece data-z="12600" data-ox="-48%" data-oy="-42%" aria-hidden="true">y</p>
+        <p class="vert float" data-piece data-z="12440" data-x="2" data-y="8" data-ox="0" data-oy="0">
+          the floating world
+        </p>
+        <p class="kanji tall" lang="ja" data-piece data-z="12780" data-x="18" data-y="2" data-ox="0" data-oy="0">
+          浮世
+        </p>
+        <i class="rule h long" data-piece data-z="12520" data-x="0" data-y="16" data-ox="0" data-oy="0" aria-hidden="true"></i>
+        <i class="rule v tall" data-piece data-z="12640" data-x="8" data-y="-6" data-ox="0" data-oy="0" aria-hidden="true"></i>
+        <p class="micro index" data-piece data-z="12380" data-x="30" data-y="-22" data-ox="0" data-oy="0">04</p>
+
+        <p class="glyph o" data-piece data-z="16800" data-ox="-50%" data-oy="-50%" aria-hidden="true">o</p>
+        <p class="micro index" data-piece data-z="16720" data-x="0" data-y="0" data-ox="0" data-oy="0">05</p>
+      </div>
+    </div>
+    <button type="button" class="center" data-center>Center</button>
+  </main>
+
+  <script>
+    function boot() {
+      const stage = document.querySelector('[data-ukiyo]');
+      if (!(stage instanceof HTMLElement) || stage.dataset.bound === '1') return;
+      const view = stage.querySelector('[data-view]');
+      const space = stage.querySelector('[data-space]');
+      const center = stage.querySelector('[data-center]');
+      if (!(view instanceof HTMLElement) || !(space instanceof HTMLElement) || !(center instanceof HTMLButtonElement)) {
+        return;
+      }
+      stage.dataset.bound = '1';
+
+      const PITCH = Number(space.dataset.pitch) || 4200;
+      const PORTAL = Number(space.dataset.portal) || PITCH * 4;
+      const LOOP = PITCH * 5;
+      const OPEN_Z = -80;
+
+      const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+      let reduce = motion.matches;
+
+      document.documentElement.style.touchAction = 'none';
+      document.body.style.touchAction = 'none';
+
+      const pieces = [...space.querySelectorAll<HTMLElement>('[data-piece]')];
+      const loosen = space.querySelector<HTMLElement>('[data-loosen]');
+
+      const cam = { x: 0, y: 0, z: OPEN_Z, rx: 0, ry: 0, vx: 0, vy: 0, vz: 0, vrx: 0, vry: 0 };
+      let glide: {
+        t0: number;
+        dur: number;
+        x0: number;
+        y0: number;
+        z0: number;
+        rx0: number;
+        ry0: number;
+        x: number;
+        y: number;
+        z: number;
+      } | null = null;
+      let portals = Math.floor((cam.z - PORTAL) / LOOP);
+
+      const X0 = -920;
+      const X1 = 920;
+      const Y0 = -640;
+      const Y1 = 640;
+
+      function clamp(v: number, a: number, b: number) {
+        return Math.max(a, Math.min(b, v));
+      }
+
+      function num(el: HTMLElement, key: string) {
+        return Number(el.dataset[key] || 0);
+      }
+
+      function wrap(dz: number) {
+        return dz - LOOP * Math.round(dz / LOOP);
+      }
+
+      function setPaper(on: boolean) {
+        stage.classList.toggle('is-paper', on);
+        document.body.style.background = on ? '#e4d9cc' : '#12100e';
+      }
+
+      function watchPortal() {
+        const next = Math.floor((cam.z - PORTAL) / LOOP);
+        if (next === portals) return;
+        if (Math.abs(next - portals) % 2 === 1) setPaper(!stage.classList.contains('is-paper'));
+        portals = next;
+      }
+
+      function paint(now: number) {
+        const vw = window.innerWidth / 100;
+        const vh = window.innerHeight / 100;
+        for (let i = 0; i < pieces.length; i++) {
+          const el = pieces[i];
+          const z = num(el, 'z');
+          const dz = wrap(z - cam.z);
+          const x = num(el, 'x') * vw;
+          const y = num(el, 'y') * vh;
+          const ox = el.dataset.ox || '0';
+          const oy = el.dataset.oy || '0';
+          el.style.transform = `translate(${ox}, ${oy}) translate3d(${x}px, ${y}px, ${-dz}px)`;
+          let opacity = 1;
+          if (dz < -160) opacity = clamp(1 + (dz + 160) / 280, 0, 1);
+          else if (dz > 280) opacity = clamp(1 - (dz - 280) / 3400, 0, 1);
+          el.style.opacity = opacity < 0.025 ? '0' : opacity.toFixed(3);
+          el.style.visibility = opacity < 0.025 ? 'hidden' : 'visible';
+        }
+        if (loosen) {
+          const dz = wrap(num(loosen, 'z') - cam.z);
+          const open = clamp((-dz + 500) / 1400, 0, 1);
+          loosen.style.setProperty('--open', open.toFixed(3));
+        }
+        space.style.transform = `rotateX(${cam.rx}rad) rotateY(${cam.ry}rad) translate3d(${-cam.x}px, ${-cam.y}px, 0)`;
+        void now;
+      }
+
+      function glideTo(x: number, y: number, z: number) {
+        cam.vx = cam.vy = cam.vz = cam.vrx = cam.vry = 0;
+        glide = {
+          t0: performance.now(),
+          dur: reduce ? 260 : 900,
+          x0: cam.x,
+          y0: cam.y,
+          z0: cam.z,
+          rx0: cam.rx,
+          ry0: cam.ry,
+          x,
+          y,
+          z,
+        };
+      }
+
+      function ease(u: number) {
+        return u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2;
+      }
+
+      const pointers = new Map<number, { x: number; y: number }>();
+      let pinch = 0;
+      let lastMove = performance.now();
+
+      function pairDist() {
+        const pts = [...pointers.values()];
+        if (pts.length < 2) return 0;
+        return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      }
+
+      function onDown(e: PointerEvent) {
+        if (e.button !== 0) return;
+        view.setPointerCapture(e.pointerId);
+        pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        glide = null;
+        if (pointers.size >= 2) pinch = pairDist();
+      }
+
+      function onMove(e: PointerEvent) {
+        const prev = pointers.get(e.pointerId);
+        if (!prev) return;
+        const dx = e.clientX - prev.x;
+        const dy = e.clientY - prev.y;
+        pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        const now = performance.now();
+        const dt = Math.max(0.008, (now - lastMove) / 1000);
+        lastMove = now;
+        e.preventDefault();
+
+        if (pointers.size >= 2) {
+          const dist = pairDist();
+          const delta = dist - pinch;
+          pinch = dist;
+          const gain = 14;
+          cam.z += delta * gain;
+          if (!reduce) cam.vz = clamp((delta * gain) / dt, -9000, 9000);
+          watchPortal();
+          return;
+        }
+
+        const sx = cam.x < X0 || cam.x > X1 ? 0.35 : 1;
+        const sy = cam.y < Y0 || cam.y > Y1 ? 0.35 : 1;
+        cam.x -= dx * sx;
+        cam.y -= dy * sy;
+        if (!reduce) {
+          cam.ry = clamp(cam.ry + dx * 0.00022, -0.1, 0.1);
+          cam.rx = clamp(cam.rx - dy * 0.00016, -0.08, 0.08);
+          cam.vx = clamp(cam.vx * 0.4 + (-dx * sx) / dt * 0.6, -1600, 1600);
+          cam.vy = clamp(cam.vy * 0.4 + (-dy * sy) / dt * 0.6, -1600, 1600);
+        }
+      }
+
+      function onUp(e: PointerEvent) {
+        pointers.delete(e.pointerId);
+        if (pointers.size >= 1) {
+          pinch = pairDist();
+          return;
+        }
+        if (reduce) {
+          cam.vx = cam.vy = cam.vz = cam.vrx = cam.vry = 0;
+          cam.rx = 0;
+          cam.ry = 0;
+        }
+      }
+
+      function onWheel(e: WheelEvent) {
+        e.preventDefault();
+        glide = null;
+        const gain = e.ctrlKey ? 5.2 : 3.4;
+        const dz = -e.deltaY * gain;
+        cam.z += dz;
+        if (!reduce) cam.vz = clamp(dz * 2.2, -7000, 7000);
+        watchPortal();
+      }
+
+      function onKey(e: KeyboardEvent) {
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        let nx = 0;
+        let ny = 0;
+        let nz = 0;
+        if (e.key === 'ArrowLeft') nx = -70;
+        else if (e.key === 'ArrowRight') nx = 70;
+        else if (e.key === 'ArrowUp') ny = -56;
+        else if (e.key === 'ArrowDown') ny = 56;
+        else if (e.key === '+' || e.key === '=') nz = 640;
+        else if (e.key === '-' || e.key === '_') nz = -640;
+        else return;
+        e.preventDefault();
+        glide = null;
+        cam.x += nx;
+        cam.y += ny;
+        cam.z += nz;
+        watchPortal();
+      }
+
+      function nearestOpen(z: number) {
+        return Math.round((z - OPEN_Z) / LOOP) * LOOP + OPEN_Z;
+      }
+
+      function onCenter(e: Event) {
+        e.stopPropagation();
+        const z = nearestOpen(cam.z);
+        glideTo(0, 0, z);
+      }
+
+      let raf = 0;
+      let last = performance.now();
+      let alive = true;
+
+      function spring(axis: 'x' | 'y', min: number, max: number, dt: number) {
+        const v = cam[axis];
+        const target = clamp(v, min, max);
+        if (target === v) return;
+        const velKey = axis === 'x' ? 'vx' : 'vy';
+        cam[axis] = v + (target - v) * 8 * dt;
+        cam[velKey] += (target - v) * 5 * dt;
+      }
+
+      function step(now: number) {
+        if (!alive) return;
+        const dt = Math.min(0.05, (now - last) / 1000);
+        last = now;
+        if (glide) {
+          const u = Math.min(1, (now - glide.t0) / glide.dur);
+          const k = ease(u);
+          cam.x = glide.x0 + (glide.x - glide.x0) * k;
+          cam.y = glide.y0 + (glide.y - glide.y0) * k;
+          cam.z = glide.z0 + (glide.z - glide.z0) * k;
+          cam.rx = glide.rx0 * (1 - k);
+          cam.ry = glide.ry0 * (1 - k);
+          if (u >= 1) glide = null;
+          watchPortal();
+        } else if (pointers.size === 0) {
+          cam.x += cam.vx * dt;
+          cam.y += cam.vy * dt;
+          cam.z += cam.vz * dt;
+          cam.rx += cam.vrx * dt;
+          cam.ry += cam.vry * dt;
+          const coast = Math.exp(-dt / (reduce ? 0.05 : 0.55));
+          cam.vx *= coast;
+          cam.vy *= coast;
+          cam.vz *= coast;
+          cam.vrx *= coast;
+          cam.vry *= coast;
+          if (!reduce) {
+            cam.vrx += -cam.rx * 8 * dt;
+            cam.vry += -cam.ry * 8 * dt;
+          }
+          spring('x', X0, X1, dt);
+          spring('y', Y0, Y1, dt);
+          watchPortal();
+        }
+        cam.rx = clamp(cam.rx, -0.12, 0.12);
+        cam.ry = clamp(cam.ry, -0.14, 0.14);
+        paint(now);
+        raf = requestAnimationFrame(step);
+      }
+
+      function onHide() {
+        if (document.hidden) {
+          if (raf) cancelAnimationFrame(raf);
+          raf = 0;
+          return;
+        }
+        last = performance.now();
+        if (!raf) raf = requestAnimationFrame(step);
+      }
+
+      view.addEventListener('pointerdown', onDown);
+      view.addEventListener('pointermove', onMove, { passive: false });
+      view.addEventListener('pointerup', onUp);
+      view.addEventListener('pointercancel', onUp);
+      view.addEventListener('wheel', onWheel, { passive: false });
+      view.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+      view.addEventListener('contextmenu', (e) => e.preventDefault());
+      center.addEventListener('click', onCenter);
+      window.addEventListener('keydown', onKey);
+      document.addEventListener('visibilitychange', onHide);
+      motion.addEventListener('change', () => {
+        reduce = motion.matches;
+        if (reduce) cam.vx = cam.vy = cam.vz = cam.vrx = cam.vry = 0;
+      });
+
+      paint(performance.now());
+      raf = requestAnimationFrame(step);
+    }
+
+    boot();
+    document.addEventListener('astro:page-load', boot);
+  </script>
+</ExperienceFrame>
+
+<style>
+  @font-face {
+    font-family: 'Ukiyo Mincho';
+    src: url('/johnandmario/fonts/noto-serif-jp-ukiyo.woff2') format('woff2');
+    font-weight: 500;
+    font-style: normal;
+    font-display: swap;
+    unicode-range: U+4E16, U+6D6E;
+  }
+
+  .stage {
+    --ground: #12100e;
+    --ink: #f3ece4;
+    position: fixed;
+    inset: 0;
+    background: var(--ground);
+    color: var(--ink);
+    overflow: hidden;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    transition: background-color 0.55s ease, color 0.55s ease;
+  }
+  .stage.is-paper {
+    --ground: #e4d9cc;
+    --ink: #161310;
+  }
+
+  .view {
+    position: absolute;
+    inset: 0;
+    touch-action: none;
+    perspective: 1300px;
+    perspective-origin: 50% 46%;
+    overflow: hidden;
+  }
+  .space {
+    position: absolute;
+    inset: 0;
+    transform-style: preserve-3d;
+    will-change: transform;
+  }
+
+  .glyph,
+  .phrase,
+  .micro,
+  .kanji,
+  .vert,
+  .rule,
+  .dot,
+  .col {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    margin: 0;
+    color: inherit;
+    white-space: nowrap;
+  }
+
+  .glyph {
+    font-family: var(--font-serif);
+    font-weight: 680;
+    font-size: 186vmax;
+    line-height: 0.72;
+    letter-spacing: -0.06em;
+    text-rendering: geometricPrecision;
+    -webkit-font-smoothing: antialiased;
+  }
+  .glyph.o {
+    font-size: 168vmax;
+    font-weight: 640;
+  }
+  .glyph.i {
+    font-size: 210vmax;
+  }
+
+  .phrase {
+    font-family: var(--font-serif);
+    font-weight: 520;
+    font-size: 22px;
+    letter-spacing: -0.03em;
+    line-height: 0.95;
+  }
+  .phrase.living {
+    font-size: clamp(13px, 3.2vw, 22px);
+  }
+  .split {
+    font-size: clamp(22px, 3vw, 42px);
+    font-weight: 600;
+    letter-spacing: -0.04em;
+  }
+  .split.second {
+    font-style: italic;
+    font-weight: 480;
+  }
+
+  .micro,
+  .vert,
+  .index {
+    font-family: var(--font-display, system-ui, sans-serif);
+    font-weight: 500;
+    font-size: 12px;
+    letter-spacing: 0.24em;
+    text-transform: uppercase;
+    line-height: 1;
+  }
+  .lang {
+    letter-spacing: 0.32em;
+  }
+  .pos {
+    font-size: 13px;
+    letter-spacing: 0.18em;
+  }
+
+  .kanji {
+    font-family: 'Ukiyo Mincho', 'Iowan Old Style', serif;
+    font-weight: 500;
+    font-size: clamp(18px, 2vw, 28px);
+    letter-spacing: 0.12em;
+    line-height: 1;
+    text-transform: none;
+  }
+  .kanji.tall {
+    font-size: clamp(28px, 4vw, 54px);
+    writing-mode: vertical-rl;
+  }
+
+  .vert {
+    writing-mode: vertical-rl;
+    letter-spacing: 0.32em;
+  }
+  .vert.float {
+    font-family: var(--font-serif);
+    font-weight: 520;
+    font-size: clamp(18px, 2.6vw, 36px);
+    letter-spacing: 0.18em;
+    text-transform: none;
+    line-height: 1;
+  }
+
+  .col {
+    display: flex;
+    flex-direction: column;
+    gap: calc(0.04em + var(--open, 0) * 0.85em);
+    font-family: var(--font-serif);
+    font-weight: 620;
+    font-size: clamp(20px, 3.2vw, 40px);
+    letter-spacing: -0.04em;
+    line-height: 0.82;
+    text-align: left;
+  }
+
+  .rule {
+    display: block;
+    background: currentColor;
+    opacity: 0.7;
+    pointer-events: none;
+  }
+  .rule.h {
+    width: 18vw;
+    height: 1px;
+  }
+  .rule.h.long {
+    width: 36vw;
+  }
+  .rule.v {
+    width: 1px;
+    height: 22vh;
+  }
+  .rule.v.tall {
+    height: 46vh;
+  }
+
+  .center {
+    position: fixed;
+    z-index: 100;
+    right: 0;
+    bottom: 0;
+    margin: 0;
+    padding: clamp(1.1rem, 3vw, 1.8rem) var(--pad-x);
+    appearance: none;
+    background: none;
+    border: 0;
+    font-family: var(--font-display, system-ui, sans-serif);
+    font-weight: 500;
+    font-size: 0.95rem;
+    letter-spacing: 0.01em;
+    line-height: 1;
+    color: #fff;
+    mix-blend-mode: difference;
+    cursor: inherit;
+  }
+  .center:hover {
+    opacity: 0.6;
+  }
+  .center:focus-visible,
+  .stage :focus-visible {
+    outline: 1px solid currentColor;
+    outline-offset: 6px;
+  }
+
+  .sr-quote {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+  .sr-quote p {
+    margin: 0;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .stage {
+      transition: none;
+    }
+  }
+</style>
